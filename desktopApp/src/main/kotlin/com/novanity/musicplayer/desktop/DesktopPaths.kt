@@ -5,6 +5,7 @@ import java.io.File
 /** Where the desktop app keeps its database, settings and caches. */
 object DesktopPaths {
     val isWindows = System.getProperty("os.name").lowercase().contains("win")
+    val isMac = System.getProperty("os.name").lowercase().contains("mac")
 
     val dataDir: File by lazy {
         val base = when {

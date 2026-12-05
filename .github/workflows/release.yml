@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v1.3.0 (matching app.versionName in gradle.properties) to build the signed
-# Android APK and the Windows installers, sign the update manifest, and publish a GitHub Release.
+# Android APK, the Windows installers and the macOS disk images, sign the update manifest, and publish a GitHub Release.
 # See RELEASING.md.
 
 on:
@@ -105,8 +105,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: out/* }
 
+  macos:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, name: AppleSilicon }
+          - { runner: macos-15-intel, name: Intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the app
+        run: ./gradlew :desktopApp:createReleaseDistributable --stacktrace
+      - name: Make the disk image
+        run: |
+          v=${{ needs.prepare.outputs.version }}
+          app=$(ls -d desktopApp/build/compose/binaries/main-release/app/*.app | head -n 1)
+          # No Apple developer certificate: sign it "ad hoc" so Apple Silicon Macs will run it at all.
+          codesign --force --deep --sign - "$app"
+          mkdir -p stage out
+          cp -R "$app" stage/
+          ln -s /Applications stage/Applications
+          hdiutil create -volname "Vanity Player" -srcfolder stage -ov -format UDZO "out/VanityPlayer-$v-macOS-${{ matrix.name }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.name }}
+          path: out/*
+
   publish:
-    needs: [prepare, android, windows]
+    needs: [prepare, android, windows, macos]
     if: ${{ !cancelled() && needs.windows.result == 'success' && needs.android.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
@@ -138,7 +169,9 @@ jobs:
             --rawfile notes "../release-notes/$VERSION.md" \
             --argjson a "$(asset "VanityPlayer-$VERSION.apk")" \
             --argjson w "$(asset "VanityPlayer-$VERSION.msi")" \
-            '{version:$v, versionCode:$c, publishedAt:$t, notes:$notes, android:$a, windows:$w}' > latest.json
+            --argjson m "$(asset "VanityPlayer-$VERSION-macOS-AppleSilicon.dmg")" \
+            --argjson mi "$(asset "VanityPlayer-$VERSION-macOS-Intel.dmg")" \
+            '{version:$v, versionCode:$c, publishedAt:$t, notes:$notes, android:$a, windows:$w, macos:$m, macosIntel:$mi}' > latest.json
           # Accept the key as pasted: full PEM, or just its base64 body, with any line endings.
           key=$(printf '%s' "$UPDATE_SIGNING_KEY" | tr -d '\r' | sed 's/\\n/\n/g')
           if ! grep -q -- '-----BEGIN' <<< "$key"; then

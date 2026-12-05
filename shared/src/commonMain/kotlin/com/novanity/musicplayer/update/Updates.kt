@@ -31,6 +31,9 @@ data class UpdateManifest(
     val notes: String = "",
     val android: UpdateAsset? = null,
     val windows: UpdateAsset? = null,
+    /** macOS disk images: Apple Silicon and Intel Macs. */
+    val macos: UpdateAsset? = null,
+    val macosIntel: UpdateAsset? = null,
 )
 
 @Serializable
@@ -56,7 +59,7 @@ enum class InstallOutcome { STARTED, NEEDS_PERMISSION }
 
 /** What each platform provides to the update flow. */
 interface UpdatePlatform {
-    /** "android" or "windows": which asset in the manifest applies. */
+    /** "android", "windows", "macos" or "macos-intel": which asset in the manifest applies. */
     val platformKey: String
     val currentVersion: String
     val currentVersionCode: Int
@@ -143,6 +146,8 @@ class UpdateManager(
         val manifest = json.decodeFromString(UpdateManifest.serializer(), manifestBytes.decodeToString())
         val asset = when (platform.platformKey) {
             "android" -> manifest.android
+            "macos" -> manifest.macos
+            "macos-intel" -> manifest.macosIntel
             else -> manifest.windows
         } ?: return null
         val newer = compareVersions(manifest.version, platform.currentVersion) > 0 &&

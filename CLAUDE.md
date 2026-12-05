@@ -10,8 +10,8 @@ user-facing change (and running the tests):
 2. Add `release-notes/<versionName>.md` with a short, user-facing "What's new" list.
 3. Commit and push, then run the **Release** workflow (`release.yml`, `workflow_dispatch`) on the
    current branch. Pushing tags isn't possible from cloud sessions; the workflow creates the tag.
-4. Check the run succeeded and the release has the APK, Setup.exe, MSI, `latest.json` and
-   `latest.json.sig`, then give the owner the release link.
+4. Check the run succeeded and the release has the APK, Setup.exe, MSI, the two macOS
+   DMGs (Apple Silicon and Intel), `latest.json` and `latest.json.sig`, then give the owner the release link.
 
 See RELEASING.md for the details.
 

@@ -69,7 +69,7 @@ compose.desktop {
         )
 
         nativeDistributions {
-            targetFormats(TargetFormat.Exe, TargetFormat.Msi)
+            targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Dmg)
             packageName = "VanityPlayer"
             packageVersion = appVersion
             description = "Vanity Player"
@@ -86,6 +86,12 @@ compose.desktop {
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true
+            }
+            macOS {
+                iconFile.set(rootProject.file("branding/icon.icns"))
+                bundleID = "com.novanity.vanityplayer"
+                dockName = "Vanity Player"
+                appCategory = "public.app-category.music"
             }
         }
 

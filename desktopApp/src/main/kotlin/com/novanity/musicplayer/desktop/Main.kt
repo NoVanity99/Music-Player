@@ -247,7 +247,9 @@ fun main() {
         }
         val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp), position = WindowPosition(Alignment.Center))
 
-        DisposableEffect(Unit) {
+        // (Not on macOS: the global key hook needs the Accessibility permission there, and
+        // macOS already sends media keys to the app that's playing.)
+        if (!DesktopPaths.isMac) DisposableEffect(Unit) {
             MediaKeys.start(
                 onPlayPause = { app.player.togglePlayPause() },
                 onNext = { app.player.nextTrack() },

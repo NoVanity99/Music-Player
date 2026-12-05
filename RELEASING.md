@@ -44,6 +44,7 @@ The `Release` workflow (`.github/workflows/release.yml`) does all of this for yo
    | `VanityPlayer-Installer.exe` | Small Windows program that downloads and installs whatever the newest release is |
    | `VanityPlayer-Installer.apk` | The same for Android |
    | `VanityPlayer-1.4.0.msi` | Windows installer that desktop updates install silently |
+   | `VanityPlayer-1.4.0-macOS-AppleSilicon.dmg` / `-macOS-Intel.dmg` | Mac disk images (drag to Applications); Mac updates install these |
    | `latest.json` | Update manifest (version, notes, URLs, SHA-256, sizes) |
    | `latest.json.sig` | Ed25519 signature of `latest.json` (base64) |
    | `SHA256SUMS.txt` | Checksums of everything, for manual checks |
@@ -94,6 +95,8 @@ To sign a manifest by hand: `openssl pkeyutl -sign -inkey keystore/update-signin
 - The Windows installer isn't code-signed, so SmartScreen shows "Windows protected your PC" on
   first install (*More info → Run anyway*). Updates installed by the app don't show this prompt.
   To remove it, buy a code-signing certificate and add a `signtool` step to the Windows job.
+- The Mac app is only signed "ad hoc" and not notarized (that needs a paid Apple Developer
+  account), so the first launch needs right-click → Open or Privacy & Security → Open Anyway.
 - Never change `upgradeUuid` in `desktopApp/build.gradle.kts`. It's what makes a new MSI replace
   the installed version instead of installing a second copy.
 - On Android, the first update asks the user to allow "Install unknown apps" for Vanity Player.

@@ -18,7 +18,11 @@ import java.io.File
  * starts the new version.
  */
 class DesktopUpdatePlatform(private val exitApp: () -> Unit) : UpdatePlatform {
-    override val platformKey = "windows"
+    override val platformKey = when {
+        !DesktopPaths.isMac -> "windows"
+        System.getProperty("os.arch").contains("aarch64") -> "macos"
+        else -> "macos-intel"
+    }
     override val currentVersion: String = System.getProperty("app.version")?.takeIf { it.isNotBlank() } ?: "0.0.0"
     override val currentVersionCode: Int = 0
 
@@ -37,6 +41,7 @@ class DesktopUpdatePlatform(private val exitApp: () -> Unit) : UpdatePlatform {
         UpdateCore.verifyEd25519(UpdateConfig.PUBLIC_KEY, data, signatureBase64)
 
     override suspend fun install(path: String, info: UpdateInfo): InstallOutcome = withContext(Dispatchers.IO) {
+        if (DesktopPaths.isMac) return@withContext installMac(File(path))
         val msi = File(path)
         require(msi.extension.equals("msi", ignoreCase = true)) { "Unexpected installer type" }
         if (!DesktopPaths.isWindows) {
@@ -81,6 +86,47 @@ class DesktopUpdatePlatform(private val exitApp: () -> Unit) : UpdatePlatform {
             .start()
         exitApp()
         InstallOutcome.STARTED
+    }
+
+    /**
+     * macOS: a small script waits for this app to quit, opens the new disk image, puts the new
+     * app in place of this one (same folder, so the Dock and Launchpad keep pointing at it) and
+     * starts it again.
+     */
+    private fun installMac(dmg: File): InstallOutcome {
+        require(dmg.extension.equals("dmg", ignoreCase = true)) { "Unexpected installer type" }
+        // jpackage.app-path is .../Vanity Player.app/Contents/MacOS/<launcher>: the .app is three levels up.
+        val bundle = System.getProperty("jpackage.app-path")?.let { File(it).parentFile?.parentFile?.parentFile }
+            ?.takeIf { it.name.endsWith(".app") }
+            ?: File("/Applications/VanityPlayer.app")
+        val pid = ProcessHandle.current().pid()
+        val mount = File(dmg.parentFile, "mount")
+        val script = File(dmg.parentFile, "install-update.sh")
+        fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+        script.writeText(
+            """
+            |#!/bin/sh
+            |while kill -0 $pid 2>/dev/null; do sleep 1; done
+            |mkdir -p ${q(mount.absolutePath)}
+            |hdiutil attach -nobrowse -readonly -mountpoint ${q(mount.absolutePath)} ${q(dmg.absolutePath)} || exit 1
+            |new=${'$'}(ls -d ${q(mount.absolutePath)}/*.app | head -n 1)
+            |if [ -n "${'$'}new" ]; then
+            |  rm -rf ${q(bundle.absolutePath)}.old
+            |  mv ${q(bundle.absolutePath)} ${q(bundle.absolutePath)}.old && ditto "${'$'}new" ${q(bundle.absolutePath)} && rm -rf ${q(bundle.absolutePath)}.old
+            |  [ -d ${q(bundle.absolutePath)} ] || mv ${q(bundle.absolutePath)}.old ${q(bundle.absolutePath)}
+            |  xattr -dr com.apple.quarantine ${q(bundle.absolutePath)} 2>/dev/null
+            |fi
+            |hdiutil detach ${q(mount.absolutePath)} -quiet
+            |open ${q(bundle.absolutePath)}
+            |""".trimMargin()
+        )
+        ProcessBuilder("/bin/sh", script.absolutePath)
+            .directory(dmg.parentFile)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        exitApp()
+        return InstallOutcome.STARTED
     }
 
     /** The user's desktop folder (wherever Windows keeps it, e.g. in OneDrive), or null if unknown. */
