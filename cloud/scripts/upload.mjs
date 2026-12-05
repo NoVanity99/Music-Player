@@ -32,6 +32,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFile } from "music-metadata";
+import { uniqueTrackNumbers } from "./tracks.mjs";
 
 const BUCKET = "vanity-music";
 const CLOUD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -344,6 +345,8 @@ async function main() {
     const finalSongs = (ADD_ONLY ? [...library.songs.map((s) => ({ ...s })), ...toUpload] : [...local, ...kept])
       .map(({ file, ...s }) => s);
     fileBySize(finalSongs, new Set((ADD_ONLY ? toUpload : local).filter((s) => s.albumType).map((s) => s.id)));
+    // No two songs on one disc of an album share a track number (songs already in the cloud too).
+    for (const c of uniqueTrackNumbers(finalSongs, albumKey)) console.log(`  Track ${c.from} -> ${c.to}: ${c.song.artist} | ${c.song.album} | ${c.song.title}`);
     finalSongs
       .sort((a, b) => (a.albumArtist || a.artist).localeCompare(b.albumArtist || b.artist) || a.album.localeCompare(b.album) || a.disc - b.disc || a.track - b.track || a.title.localeCompare(b.title));
     const out = path.join(tmp, "library.out.json");

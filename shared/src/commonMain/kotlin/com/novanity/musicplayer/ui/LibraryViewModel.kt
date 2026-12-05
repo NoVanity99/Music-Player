@@ -716,7 +716,9 @@ class LibraryViewModel(
     private fun albumOwners(album: Album, index: ArtistIndex): Set<String> =
         index.resolve(album.artist).mapTo(HashSet()) { it.name.lowercase() }
 
-    private fun group(songs: List<Song>): GroupedLibrary {
+    private fun group(allSongs: List<Song>): GroupedLibrary {
+        // No two songs on one disc of an album share a track number (see withUniqueTrackNumbers).
+        val songs = com.novanity.musicplayer.data.withUniqueTrackNumbers(allSongs)
         val inAlbumOrder = compareBy<Song>({ it.disc }, { it.track }).thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
 
         val index = ArtistIndex(songs.map { it.artist }.distinct())
