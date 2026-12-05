@@ -48,6 +48,9 @@ npm run upload -- "C:\Users\you\Music"
   (or `Released Albums`), `EPs` or `Singles`, at any level, files its music in that row instead.
 - Add `--prune` to also remove songs from the cloud that are no longer in the folder.
 - Add `--dry-run` to see what would happen.
+- Add `--add-only` for mixed folders such as Downloads: it only adds songs that aren't in the cloud
+  yet and never replaces or removes anything already there (even a song with the same file path).
+  `npm run upload:downloads` runs it on `~/Downloads`. Never use `--prune` with Downloads.
 
 ## Developing and testing locally
 

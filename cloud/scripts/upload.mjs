@@ -9,6 +9,11 @@
  * - --prune    also removes songs from the cloud whose files are no longer in the folder.
  * - --local    writes to Wrangler's local R2 simulator (for `npm run dev`), not Cloudflare.
  * - --dry-run  shows what would happen without uploading anything.
+ * - --add-only only adds songs that aren't in the cloud yet. Nothing already there is replaced,
+ *                renamed or removed, even when a file has the same path as an older upload.
+ *                Use it for mixed folders like Downloads. Can't be combined with --prune.
+ *                `npm run upload:downloads` runs it on ~/Downloads.
+ * - A folder starting with "~/" means your home folder, on every system.
  * - --type=released|ep|single  files everything in this folder in that
  *                artist-page row, whatever the folders are called.
  *                Without --type (and without a folder named after a row), every album is
@@ -23,7 +28,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFile } from "music-metadata";
@@ -89,12 +94,17 @@ const folderArg = args.find((a) => !a.startsWith("--"));
 const LOCAL = flags.has("--local");
 const DRY = flags.has("--dry-run");
 const PRUNE = flags.has("--prune");
+const ADD_ONLY = flags.has("--add-only");
 
 if (!folderArg) {
-  console.error('Usage: npm run upload -- "<path to music folder>" [--prune] [--local] [--dry-run]');
+  console.error('Usage: npm run upload -- "<path to music folder>" [--add-only | --prune] [--local] [--dry-run]');
   process.exit(1);
 }
-const ROOT = path.resolve(folderArg);
+if (ADD_ONLY && PRUNE) {
+  console.error("--add-only and --prune can't be used together: --add-only never removes anything.");
+  process.exit(1);
+}
+const ROOT = path.resolve(folderArg === "~" || /^~[\\/]/.test(folderArg) ? path.join(homedir(), folderArg.slice(1)) : folderArg);
 
 /** Runs wrangler and resolves with its exit code and output. */
 function wrangler(wranglerArgs) {
@@ -312,13 +322,15 @@ async function main() {
     // Old uploads replaced by a changed file at the same path, plus (with --prune) vanished files.
     const replaced = library.songs.filter((s) => !byId.has(s.id) && s.path && localPaths.has(s.path));
     const vanished = library.songs.filter((s) => !byId.has(s.id) && !(s.path && localPaths.has(s.path)));
-    const toDelete = PRUNE ? [...replaced, ...vanished] : replaced;
+    // --add-only: nothing in the cloud is deleted, and songs already there keep their entries as they are.
+    const toDelete = ADD_ONLY ? [] : PRUNE ? [...replaced, ...vanished] : replaced;
     const kept = PRUNE ? [] : vanished;
 
     console.log(
       `To upload: ${toUpload.length} song${toUpload.length === 1 ? "" : "s"}, ${coverFiles.size} cover${coverFiles.size === 1 ? "" : "s"}.` +
         ` Already in the cloud: ${local.length - toUpload.length}.` +
-        (toDelete.length ? ` Removing: ${toDelete.length}.` : ""),
+        (toDelete.length ? ` Removing: ${toDelete.length}.` : "") +
+        (ADD_ONLY ? " Add only: nothing already in the cloud is changed or removed." : ""),
     );
 
     let done = 0;
@@ -326,12 +338,12 @@ async function main() {
     await pool(toUpload, async (s) => {
       await put(`audio/${s.id}`, s.file, s.mime);
       done++;
-      console.log(`  [${done}/${toUpload.length}] ${s.artist} - ${s.title}`);
+      console.log(`  [${done}/${toUpload.length}] ${s.artist} | ${s.album} | ${s.title}`);
     });
 
-    const finalSongs = [...local, ...kept]
+    const finalSongs = (ADD_ONLY ? [...library.songs.map((s) => ({ ...s })), ...toUpload] : [...local, ...kept])
       .map(({ file, ...s }) => s);
-    fileBySize(finalSongs, new Set(local.filter((s) => s.albumType).map((s) => s.id)));
+    fileBySize(finalSongs, new Set((ADD_ONLY ? toUpload : local).filter((s) => s.albumType).map((s) => s.id)));
     finalSongs
       .sort((a, b) => (a.albumArtist || a.artist).localeCompare(b.albumArtist || b.artist) || a.album.localeCompare(b.album) || a.disc - b.disc || a.track - b.track || a.title.localeCompare(b.title));
     const out = path.join(tmp, "library.out.json");
