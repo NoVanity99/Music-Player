@@ -160,6 +160,35 @@ class SettingsRepository(private val prefs: KeyValueStore) {
         prefs.putBoolean(KEY_ARTIST_PICTURES, enabled)
     }
 
+    /** When the queue runs out, keep playing music like what was playing. */
+    private val _autoplay = MutableStateFlow(prefs.getBoolean(KEY_AUTOPLAY, true))
+    val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
+
+    fun setAutoplay(enabled: Boolean) {
+        _autoplay.value = enabled
+        prefs.putBoolean(KEY_AUTOPLAY, enabled)
+    }
+
+    /** What you searched for lately, newest first. */
+    private val _recentSearches = MutableStateFlow(prefs.getString(KEY_RECENT_SEARCHES)?.split('\n')?.filter { it.isNotBlank() }.orEmpty())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    fun addRecentSearch(query: String) {
+        val q = query.trim().take(80)
+        if (q.length < 2) return
+        // Typing "drak" then "drake" keeps only "drake".
+        val kept = _recentSearches.value.filterNot { it.equals(q, ignoreCase = true) || q.startsWith(it, ignoreCase = true) }
+        setRecentSearches(listOf(q) + kept)
+    }
+
+    fun removeRecentSearch(query: String) = setRecentSearches(_recentSearches.value - query)
+    fun clearRecentSearches() = setRecentSearches(emptyList())
+
+    private fun setRecentSearches(list: List<String>) {
+        _recentSearches.value = list.take(10)
+        prefs.putString(KEY_RECENT_SEARCHES, _recentSearches.value.joinToString("\n"))
+    }
+
     /** Let friends see what you're listening to. */
     private val _shareListening = MutableStateFlow(prefs.getBoolean(KEY_SHARE_LISTENING, true))
     val shareListening: StateFlow<Boolean> = _shareListening.asStateFlow()
@@ -261,6 +290,8 @@ class SettingsRepository(private val prefs: KeyValueStore) {
         const val KEY_ARTIST_BIOS = "artist_bios"
         const val KEY_SHARE_LISTENING = "share_listening"
         const val KEY_ARTIST_PICTURES = "artist_pictures"
+        const val KEY_AUTOPLAY = "autoplay"
+        const val KEY_RECENT_SEARCHES = "recent_searches"
         const val KEY_HIDDEN_MODULES = "hidden_modules"
         const val KEY_START_TAB = "start_tab"
         const val KEY_ADVANCED_TRANSITIONS = "advanced_transitions"

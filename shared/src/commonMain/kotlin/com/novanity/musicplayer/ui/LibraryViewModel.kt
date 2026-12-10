@@ -193,6 +193,64 @@ class LibraryViewModel(
     fun leaveSession() { social?.leave() }
     fun refreshSocial() { viewModelScope.launch { runCatching { social?.pulse() } } }
 
+    // ---- Autoplay, radio and recent searches ----
+
+    val autoplay: StateFlow<Boolean> = settings.autoplay
+    fun setAutoplay(enabled: Boolean) = settings.setAutoplay(enabled)
+
+    val recentSearches: StateFlow<List<String>> = settings.recentSearches
+    fun addRecentSearch(query: String) = settings.addRecentSearch(query)
+    fun removeRecentSearch(query: String) = settings.removeRecentSearch(query)
+    fun clearRecentSearches() = settings.clearRecentSearches()
+
+    /**
+     * Songs like [seed], best first: by the same artists, then by artists they work with, from
+     * around the same years, ones you've liked or played a lot; never anything in [exclude].
+     */
+    fun similarSongs(seed: Song, exclude: Set<Long>, count: Int = 25): List<Song> {
+        val lib = grouped.value ?: return emptyList()
+        val index = lib.artistIndex
+        val seedArtists = index.resolve(seed.artist).mapTo(HashSet()) { it.name.lowercase() } + seed.albumArtist.lowercase().takeIf { it.isNotBlank() }.let(::listOfNotNull)
+        // Who the seed's artists make music with.
+        val circle = HashSet<String>()
+        for (s in lib.songs) {
+            val names = index.resolve(s.artist).map { it.name.lowercase() }
+            if (names.any { it in seedArtists }) circle += names
+        }
+        circle -= seedArtists
+        val liked = likedIds.value
+        val plays = playCounts.value
+        val recent = recentlyPlayed.value.take(30).mapTo(HashSet()) { it.id }
+        val random = kotlin.random.Random(seed.id xor (exclude.size.toLong() shl 20))
+        val scored = lib.songs.asSequence()
+            .filter { it.id != seed.id && it.id !in exclude }
+            .map { s ->
+                val names = index.resolve(s.artist).map { it.name.lowercase() } + s.albumArtist.lowercase()
+                var score = random.nextDouble() * 1.5
+                if (names.any { it in seedArtists }) score += 5
+                else if (names.any { it in circle }) score += 3
+                if (seed.year > 0 && s.year > 0 && kotlin.math.abs(seed.year - s.year) <= 2) score += 1
+                if (s.id in liked) score += 1.5
+                score += kotlin.math.min(plays[s.id] ?: 0, 10) * 0.15
+                if (s.albumId == seed.albumId) score -= 1 // a mix, not the rest of the album
+                if (s.id in recent) score -= 2.5
+                s to score
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .toList()
+        // No more than three in a row from one album.
+        val out = ArrayList<Song>()
+        val perAlbum = HashMap<Long, Int>()
+        for (s in scored) {
+            if ((perAlbum[s.albumId] ?: 0) >= 3) continue
+            perAlbum[s.albumId] = (perAlbum[s.albumId] ?: 0) + 1
+            out += s
+            if (out.size >= count) break
+        }
+        return out
+    }
+
     // ---- Messages and sharing ----
 
     /** Messaging needs an account (and a server that has them). */

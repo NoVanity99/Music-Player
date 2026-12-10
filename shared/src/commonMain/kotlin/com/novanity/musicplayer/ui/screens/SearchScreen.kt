@@ -1,6 +1,7 @@
 package com.novanity.musicplayer.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,14 @@ fun SearchScreen(actions: SongActions, contentPadding: PaddingValues) {
     val query by vm.searchQuery.collectAsStateWithLifecycle()
     val results by vm.searchResults.collectAsStateWithLifecycle()
     val likedIds by vm.likedIds.collectAsStateWithLifecycle()
+    val recent by vm.recentSearches.collectAsStateWithLifecycle()
+    // Remember a search once it has settled and found something.
+    androidx.compose.runtime.LaunchedEffect(results.query, results.isEmpty) {
+        if (results.query.isNotBlank() && !results.isEmpty) {
+            kotlinx.coroutines.delay(1800)
+            vm.addRecentSearch(results.query)
+        }
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { Spacer(Modifier.statusBarsPadding()) }
@@ -92,6 +101,35 @@ fun SearchScreen(actions: SongActions, contentPadding: PaddingValues) {
         item { SearchBox(query, vm::setSearchQuery) }
 
         if (query.isBlank()) {
+            if (recent.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Recent searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.TextButton(onClick = vm::clearRecentSearches) { Text("Clear") }
+                    }
+                }
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(recent, key = { it }) { q ->
+                            androidx.compose.material3.InputChip(
+                                selected = false,
+                                onClick = { vm.setSearchQuery(q) },
+                                label = { Text(q, maxLines = 1) },
+                                leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(18.dp)) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Close, "Remove",
+                                        Modifier.size(18.dp).clickable { vm.removeRecentSearch(q) },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             item { SectionHeader("Browse your library") }
             val tiles = listOf(
                 BrowseTile("Songs", listOf(Color(0xFFFF375F), Color(0xFFB0124A)), Icons.Rounded.MusicNote) { vm.showLibrary(LibraryFilter.SONGS, everything = true) },

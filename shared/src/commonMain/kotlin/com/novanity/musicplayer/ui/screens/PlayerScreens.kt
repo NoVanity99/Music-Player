@@ -613,10 +613,33 @@ internal fun QueueSheetContent(
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Up next", style = MaterialTheme.typography.titleMedium)
+                val queued = items.mapNotNull { e -> e.songId?.let(songsById::get) }
+                val totalMin = (queued.sumOf { it.durationMs } / 60_000L).toInt()
+                val length = if (items.isEmpty()) "" else "${items.size} ${if (items.size == 1) "song" else "songs"}" +
+                    (if (totalMin >= 60) " • ${totalMin / 60} h ${totalMin % 60} min" else if (totalMin > 0) " • $totalMin min" else "") + " • "
                 Text(
-                    if (canReorder) "Drag to reorder • swipe to remove" else "Shuffled • turn shuffle off to reorder",
+                    length + if (canReorder) "Drag to reorder • swipe to remove" else "Shuffled • turn shuffle off to reorder",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val library = com.novanity.musicplayer.ui.components.LocalLibrary.current
+            var saving by remember { mutableStateOf(false) }
+            if (library != null && (state.current != null || items.isNotEmpty())) {
+                TextButton(onClick = { saving = true }) { Text("Save") }
+            }
+            if (saving && library != null) {
+                com.novanity.musicplayer.ui.components.TextInputDialog(
+                    title = "Save queue as playlist",
+                    initial = song?.let { "${it.title} mix" } ?: "My queue",
+                    confirmLabel = "Save",
+                    onConfirm = { name ->
+                        val all = listOfNotNull(song) + items.mapNotNull { e -> e.songId?.let(songsById::get) }
+                        library.createPlaylist(name.trim(), all.distinctBy { it.id })
+                        library.notify("Saved ${all.size} songs to \"${name.trim()}\"")
+                        saving = false
+                    },
+                    onDismiss = { saving = false },
                 )
             }
             if (items.isNotEmpty()) TextButton(onClick = player::clearUpNext) { Text("Clear") }

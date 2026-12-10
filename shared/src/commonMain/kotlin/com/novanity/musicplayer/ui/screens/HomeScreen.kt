@@ -218,7 +218,15 @@ private fun HomeHeader(onSettings: () -> Unit, onStats: () -> Unit, onAccount: (
             .clearOfWindowControls(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(greeting(), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+        val account = com.novanity.musicplayer.ui.components.LocalLibrary.current?.accountState?.collectAsStateWithLifecycle()?.value
+        val name = (account as? com.novanity.musicplayer.data.AccountState.SignedIn)?.user?.username
+        Text(
+            if (name.isNullOrBlank()) greeting() else "${greeting()}, $name",
+            style = MaterialTheme.typography.headlineLarge,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         if (onAccount != null) IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, contentDescription = "Account") }
         IconButton(onClick = onStats) { Icon(Icons.Rounded.Insights, contentDescription = "Your stats") }
         IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }

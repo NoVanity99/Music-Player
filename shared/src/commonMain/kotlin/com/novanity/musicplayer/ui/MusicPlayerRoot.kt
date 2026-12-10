@@ -45,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -86,6 +88,21 @@ fun MusicPlayerRoot(
     val likedIds by library.likedIds.collectAsStateWithLifecycle()
     val currentSong = state.current?.songId?.let(songsById::get)
     val stateHolder = rememberSaveableStateHolder()
+
+    // Autoplay: when the last song in the queue starts, line up more like it.
+    val upNext by player.upNext.collectAsStateWithLifecycle()
+    val autoplay by library.autoplay.collectAsStateWithLifecycle()
+    val social by library.socialState.collectAsStateWithLifecycle()
+    var autoplayedFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.current?.key, upNext.isEmpty(), autoplay, state.repeatMode, social.session?.isGuest) {
+        val entry = state.current ?: return@LaunchedEffect
+        val seed = currentSong ?: return@LaunchedEffect
+        if (!autoplay || upNext.isNotEmpty() || state.repeatMode != com.novanity.musicplayer.playback.RepeatMode.OFF) return@LaunchedEffect
+        if (social.session?.isGuest == true || autoplayedFor == entry.key) return@LaunchedEffect
+        autoplayedFor = entry.key
+        val more = library.similarSongs(seed, exclude = setOf(seed.id), count = 20)
+        if (more.isNotEmpty()) player.addToQueue(more)
+    }
 
     LaunchedEffect(library) {
         library.newSongsFound.collect { n -> library.notify(if (n == 1) "Found 1 new song" else "Found $n new songs") }

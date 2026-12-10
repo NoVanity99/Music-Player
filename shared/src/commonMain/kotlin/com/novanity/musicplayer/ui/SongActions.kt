@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Radio
 import com.novanity.musicplayer.data.Song
 import com.novanity.musicplayer.data.friendlyPath
 import com.novanity.musicplayer.ui.components.MenuAction
@@ -57,8 +58,16 @@ class SongActions(
             toast("Added to queue")
         },
         MenuAction("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { library.requestAddToPlaylist(listOf(song)) },
+        MenuAction("Start radio", Icons.Rounded.Radio) { startRadio(song) },
         MenuAction("Go to album", Icons.Rounded.Album) { library.open(Destination.AlbumDetail(song.albumId)) },
     ) + artistMenu(song.artist) + downloadMenu(song) + shareMenu("song", song.title, song.artist, listOf(song)) + extra
+
+    /** Plays [song], then a mix of songs like it. */
+    fun startRadio(song: Song) {
+        val mix = library.similarSongs(song, exclude = setOf(song.id), count = 30)
+        player.playSongs(listOf(song) + mix, 0, source = "${song.title} radio")
+        toast("Playing ${song.title} radio")
+    }
 
     /** "Share with a friend", for a song, album, EP, single or playlist (only when signed in). */
     fun shareMenu(kind: String, title: String, subtitle: String, songs: List<Song>): List<MenuAction> =

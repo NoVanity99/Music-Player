@@ -61,6 +61,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -191,6 +192,14 @@ fun SettingsScreen(actions: SongActions, contentPadding: PaddingValues) {
                     subtitle = "On albums made to flow together, each song runs straight into the next with no gap",
                     onClick = { vm.setAdvancedTransitions(!advanced) },
                     trailing = { Switch(checked = advanced, onCheckedChange = vm::setAdvancedTransitions) },
+                )
+                val autoplay by vm.autoplay.collectAsStateWithLifecycle()
+                SettingRow(
+                    icon = Icons.Rounded.Radio,
+                    title = "Autoplay",
+                    subtitle = "When your queue ends, keep playing songs like the last one",
+                    onClick = { vm.setAutoplay(!autoplay) },
+                    trailing = { Switch(checked = autoplay, onCheckedChange = vm::setAutoplay) },
                 )
                 SettingRow(Icons.Rounded.Speed, "Playback speed", if (speed == 1f) "Normal" else "${speed}\u00D7", onClick = { showSpeed = true })
                 if (LocalPlatform.current.supportsEqualizer) {
@@ -399,7 +408,7 @@ private val LocalOpenGroups = androidx.compose.runtime.compositionLocalOf<androi
 private val GroupInfo: Map<String, Pair<ImageVector, String>> = mapOf(
     "Account" to (Icons.Rounded.Person to "Your sign-in"),
     "Cloud library" to (Icons.Rounded.Sync to "Library status and downloads"),
-    "Playback" to (Icons.Rounded.GraphicEq to "Crossfade, transitions, speed and equalizer"),
+    "Playback" to (Icons.Rounded.GraphicEq to "Crossfade, transitions, autoplay, speed and equalizer"),
     "Appearance" to (Icons.Rounded.Palette to "Theme, colours and the visualizer"),
     "Updates" to (Icons.Rounded.Sync to "Version and automatic updates"),
     "Integrations" to (Icons.Rounded.Extension to "Discord"),
