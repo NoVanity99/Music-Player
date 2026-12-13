@@ -1,11 +1,9 @@
 package com.novanity.musicplayer.playback
 
-import com.novanity.musicplayer.data.SongSource
 import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.novanity.musicplayer.data.Song
-import com.novanity.musicplayer.platform.albumArtUri
 import java.util.concurrent.atomic.AtomicLong
 
 private val queueEntryCounter = AtomicLong(0)
@@ -33,15 +31,12 @@ fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
     .build()
 
 /**
- * Art for the notification and lock screen: MediaStore's for local songs; for cloud songs the cover
- * already saved on the device if there is one, otherwise the server's (fetched with the key).
+ * Art for the notification, lock screen and Android Auto: a content:// address from [CoverProvider],
+ * which other processes can open too (it reads MediaStore for local songs, and for cloud songs the
+ * cover saved on the device, fetching it with the key if needed).
  */
 private val Song.artworkUri: Uri?
-    get() = when {
-        source == SongSource.LOCAL -> albumArtUri
-        coverId == null -> null
-        else -> CloudCovers.localFile(coverId!!)?.let(Uri::fromFile) ?: CloudCovers.remoteUri(coverId!!)
-    }
+    get() = carArtUri
 
 /** Set once by the app: how to find cloud covers. */
 object CloudCovers {

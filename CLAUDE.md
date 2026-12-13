@@ -53,3 +53,10 @@ Albums can be sorted by year (newest first by default), alphabetically or by num
 the songs in an album by track number (default), alphabetically or by time; picking the chosen
 option again flips its direction (`data/AlbumSorting.kt`).
 
+## Android Auto
+
+The Android app is an Android Auto media app: `PlaybackService` is a `MediaLibraryService` and
+`playback/CarBrowser.kt` builds what the car shows (Home, Albums, Artists, Playlists tabs, search).
+Artwork for Auto, the lock screen and Bluetooth goes through `CoverProvider` (content:// covers),
+because other processes can't read the app's files or fetch covers with the access key.
+
