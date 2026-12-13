@@ -58,7 +58,11 @@ data class CloudAlbumRef(val artist: String = "", val album: String = "")
 
 /** Settings the owner changes on the server, without an app update. */
 @Serializable
-data class CloudOwnerConfig(val advancedTransitions: List<CloudAlbumRef> = emptyList())
+data class CloudOwnerConfig(
+    val advancedTransitions: List<CloudAlbumRef> = emptyList(),
+    /** The public address of the owner's music server (the Vanity Player Mac app sharing a folder). */
+    val musicServer: String = "",
+)
 
 @Serializable
 data class CloudLibraryVersion(val version: String = "")
@@ -128,9 +132,11 @@ interface CloudFiles {
 }
 
 /**
- * The cloud library: the user's own server (a Cloudflare Worker in front of R2). Holds the server
- * address and access key, fetches the song list, and turns it into [Song]s for the main library.
- * When the server can't be reached, only downloaded songs are offered.
+ * The music library. Two servers share one access key: the account server ([config], a Cloudflare
+ * Worker for sign-in, friends and settings) and the music server ([musicConfig], the owner's Mac
+ * sharing a folder, whose address the account server hands out in its config). Fetches the song
+ * list from the music server and turns it into [Song]s. When it can't be reached, only downloaded
+ * songs are offered.
  */
 class CloudRepository(
     private val secure: KeyValueStore,
@@ -164,6 +170,20 @@ class CloudRepository(
 
     /** The owner's server-side settings (kept from the last time the server was reached). */
     val ownerConfig: StateFlow<CloudOwnerConfig> = _ownerConfig.asStateFlow()
+
+    /**
+     * Set while this computer is the music server itself, so it plays from its own folder over
+     * localhost instead of going out through the internet and back.
+     */
+    val localMusicServer = MutableStateFlow<String?>(null)
+
+    private fun musicFor(config: CloudConfig, owner: CloudOwnerConfig, local: String?): CloudConfig =
+        CloudConfig(local?.takeIf { it.isNotBlank() } ?: normalizeUrl(owner.musicServer), config.key)
+
+    /** Where the music comes from (blank address while the owner hasn't set up a music server). */
+    val musicConfig: CloudConfig get() = musicFor(_config.value, _ownerConfig.value, localMusicServer.value)
+
+    private val musicFlow = combine(_config, _ownerConfig, localMusicServer, ::musicFor)
 
     /** True when the owner marked this song's album for advanced transitions. */
     fun hasAdvancedTransitions(song: Song): Boolean = hasAdvancedTransitions(song.album, song.artist)
@@ -217,7 +237,7 @@ class CloudRepository(
     val status: StateFlow<CloudStatus> = _status.asStateFlow()
 
     /** Cloud songs for the library: everything when online, only downloads otherwise. */
-    val songs: StateFlow<List<Song>> = combine(library, _status, downloads, _config, removedIds) { all, status, rows, config, removed ->
+    val songs: StateFlow<List<Song>> = combine(library, _status, downloads, musicFlow, removedIds) { all, status, rows, config, removed ->
         // A downloaded copy of a song the owner removed is not shown (and is deleted).
         val done = rows.filter { it.status == DownloadEntity.STATUS_DONE && it.cloudId !in removed && files.exists(it.filePath) }.associateBy { it.cloudId }
         val reachable = config.isSet && (status is CloudStatus.Online || status is CloudStatus.Loading)
@@ -234,6 +254,10 @@ class CloudRepository(
     private val refreshMutex = Mutex()
 
     init {
+        scope.launch {
+            var lastLocal = localMusicServer.value
+            localMusicServer.collect { if (it != lastLocal) { lastLocal = it; refresh() } }
+        }
         scope.launch {
             refresh()
             // Every minute: come back by itself when the connection does, and pick up songs
@@ -266,10 +290,16 @@ class CloudRepository(
 
     val authHeaders: Map<String, String> get() = mapOf(KEY_HEADER to _config.value.key)
 
-    /** True for URLs on the user's server: the access key is only ever sent there. */
-    fun isOurs(url: String): Boolean = _config.value.let { it.isSet && url.startsWith(it.serverUrl + "/") }
+    /** True for URLs on the owner's servers: the access key is only ever sent there. */
+    fun isOurs(url: String): Boolean = listOf(_config.value, musicConfig).any { it.isSet && url.startsWith(it.serverUrl + "/") }
 
-    fun streamUrl(cloudId: String) = "${_config.value.serverUrl}/stream/$cloudId"
+    fun streamUrl(cloudId: String) = "${musicConfig.serverUrl}/stream/$cloudId"
+
+    /** A cover's address on the music server, or null when there's no music server. */
+    fun coverUrl(coverId: String): String? = musicConfig.takeIf { it.isSet }?.let { "${it.serverUrl}/cover/$coverId" }
+
+    /** A cover's address that works without the key (for Discord). */
+    fun publicArtUrl(coverId: String): String? = normalizeUrl(_ownerConfig.value.musicServer).takeIf { it.isNotBlank() }?.let { "$it/art/$coverId.jpg" }
 
     /** Saves the server address and key, then loads the library. */
     fun connect(serverUrl: String, key: String) {
@@ -305,8 +335,18 @@ class CloudRepository(
     suspend fun checkForChanges() {
         val config = _config.value
         if (!config.isSet) return
+        // The owner's settings, including where the music server is, come from the account server.
+        val musicBefore = musicConfig
+        loadOwnerConfig(config)
+        val music = musicConfig
+        if (music != musicBefore) {
+            seenVersion = null
+            refresh()
+            return
+        }
+        if (!music.isSet) return
         val version = try {
-            val response = httpGet("${config.serverUrl}/library/version", mapOf(KEY_HEADER to config.key))
+            val response = httpGet("${music.serverUrl}/library/version", mapOf(KEY_HEADER to music.key))
             if (response.status != 200) return
             json.decodeFromString(CloudLibraryVersion.serializer(), response.body).version
         } catch (e: CancellationException) {
@@ -327,8 +367,12 @@ class CloudRepository(
             return@withLock
         }
         if (_status.value !is CloudStatus.Online) _status.value = CloudStatus.Loading
-        val result = try {
-            val response = httpGet("${config.serverUrl}/library", mapOf(KEY_HEADER to config.key))
+        loadOwnerConfig(config)
+        val music = musicConfig
+        val result = if (!music.isSet) {
+            CloudStatus.Offline("The music server isn't set up yet. Showing downloaded songs only.")
+        } else try {
+            val response = httpGet("${music.serverUrl}/library", mapOf(KEY_HEADER to music.key))
             when (response.status) {
                 200 -> {
                     val parsed = runCatching { json.decodeFromString(CloudLibraryFile.serializer(), response.body) }.getOrNull()
@@ -343,7 +387,6 @@ class CloudRepository(
                         }
                         setRemoved(parsed.removed.toSet())
                         prefetchCovers(parsed.songs)
-                        loadOwnerConfig(config)
                         CloudStatus.Online(parsed.songs.size)
                     }
                 }
@@ -357,7 +400,7 @@ class CloudRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            CloudStatus.Offline("Can't reach the server. Showing downloaded songs only.")
+            CloudStatus.Offline("Can't reach the music server. Showing downloaded songs only.")
         }
         // The settings may have changed while we were waiting.
         if (_config.value == config) {
@@ -398,7 +441,7 @@ class CloudRepository(
     suspend fun coverFile(coverId: String): String? {
         val path = files.path("covers/$coverId.jpg")
         if (files.exists(path)) return path
-        val config = _config.value
+        val config = musicConfig
         if (!config.isSet || _status.value is CloudStatus.Offline) return null
         val (job, mine) = coverLock.withLock {
             coverJobs[coverId]?.let { it to false } ?: (CompletableDeferred<String?>().also { coverJobs[coverId] = it } to true)

@@ -1,6 +1,6 @@
 # Vanity Player
 
-A music player for your own cloud library, for **Android** and **Windows**, built from one Kotlin Multiplatform codebase:
+A music player for your own music library, for **Android**, **Windows** and **macOS**, built from one Kotlin Multiplatform codebase:
 Compose Multiplatform (Material 3) UI, Room database, Media3 playback on Android, FFmpeg (via
 JavaCV) playback on desktop. No ads and no analytics. The only network access is checking GitHub
 for updates and, with Discord Rich Presence on, uploading the playing song's own cover art (from the
@@ -20,7 +20,7 @@ Both download and install the newest release; after that the player updates itse
 - Streaming-app style UI: Home, Search and Library, with pages tinted by the album art. Phones get
   bottom tabs and a mini player; wide windows (840 dp and up) get a sidebar, a player bar and a
   queue/lyrics side panel (1180 dp and up)
-- Plays your own cloud library only: songs are streamed from your server and can be downloaded
+- Plays your own library only: songs are streamed from your music server (a Mac sharing a folder) and can be downloaded
   for offline play. The app doesn't scan the device for music and needs no storage permission
 - Playlists, Liked Songs, Most Played, history, and sorting by title, artist, album, date added,
   duration or play count, plus a "Liked only" filter
@@ -40,21 +40,36 @@ Both download and install the newest release; after that the player updates itse
   with a toggle in Settings
 - Self-updating from GitHub Releases, with signed and checksummed downloads (see [RELEASING.md](RELEASING.md))
 
-## Cloud library
+## Music server
 
-Your own music can live in Cloudflare R2 behind a small Worker (`cloud/`). The app streams it,
-shows it in the same library as local songs, and can download songs for offline play. See
-[cloud/README.md](cloud/README.md) for setup and uploading. The Worker URL and access key are built
-into the apps from `cloud.serverUrl` and `cloud.appKey` in `gradle.properties`, so users have nothing
-to set up. That key is therefore public (it's in this repository and in every copy of the app); the
-apps never hold R2 credentials. To change it: `npx wrangler secret put APP_KEY`, update
-`gradle.properties`, and publish a release.
+The music streams from a folder on the owner's Mac, with no tunnel. In the Mac app, an admin turns
+on **Settings → Music server** and picks the folder. The app then serves the folder on port 8787
+(`/library`, `/library/version`, `/stream/:id`, `/cover/:id`, `/art/:id.jpg`), asks the home router
+to open that port (UPnP), and saves `http://<home internet address>:8787` as `musicServer` in the
+account server's config, so every app picks it up within a minute. It checks the router and the
+address again every 5 minutes (home addresses change), rescans the folder every minute and keeps
+the Mac awake. If the router won't open the port, forward TCP 8787 to the Mac in the router's
+settings. Behind CGNAT (some mobile and fibre providers) the Mac can't be reached directly; then
+put a tunnel or domain address in the optional Address field instead.
+
+Songs are identified by the SHA-256 of their file, exactly as before, so likes, playlists and
+downloads keep working. Albums are filed by size (1 song a Single, 2-6 an EP, 7 or more an Album)
+unless a folder named "Albums", "EPs" or "Singles" says otherwise. A `vanity-library.json` (the
+old cloud library.json) in the folder keeps the old dates, hand-fixed names and removed songs.
+
+The Mac must be on, online and running Vanity Player for others to listen. Downloads keep playing
+offline.
+
+The account server's URL and access key are built into the apps from `cloud.serverUrl` and
+`cloud.appKey` in `gradle.properties`; the music server checks the same key. That key is public
+(it's in this repository and in every copy of the app). To change it:
+`npx wrangler secret put APP_KEY`, update `gradle.properties`, and publish a release.
 
 ## Accounts
 
 The app is used signed in. Each account has its own liked songs, playlists and play history (which
 the stats and mixes are built from), stored in Neon Postgres and mirrored on the device; the song
-library is shared. The app talks only to the Worker (`/auth/*`, `/me/*`), which alone holds the
+library is shared. Accounts live on a small Cloudflare Worker (`cloud/`, `/auth/*`, `/me/*`), which alone holds the
 database connection string (`npx wrangler secret put DATABASE_URL`). Passwords are stored as
 salted PBKDF2 hashes and sessions as hashed tokens.
 
@@ -63,8 +78,8 @@ salted PBKDF2 hashes and sessions as hashed tokens.
 ```
 shared/       Common code: data layer, Room, ViewModels, the whole Compose UI, updater logic
 app/          Android app: Media3 playback service, streaming, background downloads, equalizer, APK updates
-desktopApp/   Windows/desktop app: FFmpeg audio engine, file scanner, media keys, Discord, MSI updates
-cloud/        Cloudflare Worker (TypeScript) + upload script for the optional cloud library
+desktopApp/   Windows/macOS app: FFmpeg audio engine, the music server, media keys, Discord, updates
+cloud/        Account server: Cloudflare Worker (TypeScript) for sign-in, friends, messages and settings
 updatecore/   Small JVM library for the downloads and Ed25519 signature checks (used by both apps)
 branding/     App icon sources (SVG) and exports (PNG, ICO)
 ```

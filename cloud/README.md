@@ -1,72 +1,49 @@
-# Vanity Player cloud
+# Vanity Player account server
 
-A Cloudflare Worker that serves your music from the R2 bucket `vanity-music` to the app.
+A Cloudflare Worker for everything except the music: sign-in, likes, plays, playlists, friends,
+messages, listen-together, bug reports, profile pictures and the owner's settings. The music
+streams from the owner's Mac (Settings → Music server in the Mac app), not from here.
 
-| Endpoint | Returns |
+| Endpoint | Does |
 |---|---|
-| `GET /library` | The song list (`library.json`) |
-| `GET /stream/:id` | A song's audio. Supports `Range`, so seeking and fast starts work |
-| `GET /cover/:id` | Cover art |
+| `GET /config` | The owner's settings (`config.json` in R2): `advancedTransitions`, `admins`, `musicServer` |
+| `GET /avatar/:id` | A profile picture (no key needed) |
+| `/auth/*`, `/me/*`, `/users/*` | Accounts (see `src/accounts.ts`) |
+| `PUT /me/music-server` | Admins only: saves the Mac's address as `musicServer` (`{"url"}`, or `{"port"}` for the caller's own IP) |
 
-Every request needs the access key in the `X-App-Key` header. The key is the Worker secret
-`APP_KEY`. The app never holds R2 credentials. Audio and covers are stored under their content
-hash, so they're served with long-lived cache headers and from Cloudflare's edge cache.
+Every request except `/avatar` needs the access key in the `X-App-Key` header (the Worker secret
+`APP_KEY`). The R2 bucket `vanity-music` holds only `config.json` and `avatars/`.
 
-## One-time setup
+## Setup
 
 ```sh
 cd cloud
 npm install
-npx wrangler login                      # opens a browser
-npx wrangler r2 bucket create vanity-music
-npx wrangler deploy                     # prints the Worker URL
-npx wrangler secret put APP_KEY         # choose a long random key; the app asks for the same one
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put APP_KEY         # the key built into the apps (cloud.appKey)
+npx wrangler secret put DATABASE_URL    # Neon Postgres connection string; tables are made on first use
 ```
 
-Then put the Worker URL and the key into the app: Settings → Cloud library.
+## Owner settings
 
-## Accounts (Neon)
+`config.json` in the bucket is re-read every minute. Edit it with
+`npx wrangler r2 object get/put vanity-music/config.json --file config.json --remote`:
 
-`/auth/signup`, `/auth/login`, `/auth/logout`, `/me/sync`, `/me/ops`, `/me/playlists` and
-`DELETE /me` keep each account's likes, plays and playlists in Neon Postgres. Create a Neon
-project, copy its connection string, and store it as a secret; the tables are created on first use:
-
-```sh
-npx wrangler secret put DATABASE_URL
+```json
+{
+  "advancedTransitions": [{ "artist": "slayr", "album": "Gaia" }],
+  "admins": ["JoedanMilluh"],
+  "musicServer": "http://203.0.113.7:8787"
+}
 ```
 
-## Uploading music
-
-```sh
-npm run upload -- "C:\Users\you\Music"
-```
-
-- Reads tags (title, artist, album, track, duration, embedded cover or `cover.jpg`).
-- Each song's id is the SHA-256 of its file. Re-running uploads only new or changed files.
-- Artist pages have three rows: Albums, EPs and Singles. Every album is filed by its size:
-  1 song is a single, 2-6 songs an EP, 7 or more an album. A folder named `Albums`
-  (or `Released Albums`), `EPs` or `Singles`, at any level, files its music in that row instead.
-- Add `--prune` to also remove songs from the cloud that are no longer in the folder.
-- Add `--dry-run` to see what would happen.
-- Add `--add-only` for mixed folders such as Downloads: it only adds songs that aren't in the cloud
-  yet and never replaces or removes anything already there (even a song with the same file path).
-  `npm run upload:downloads` runs it on `~/Downloads`. Never use `--prune` with Downloads.
+`musicServer` is set by the Mac app itself while an admin shares their music.
 
 ## Developing and testing locally
 
 ```sh
 echo "APP_KEY=dev-key" > .dev.vars
-npm run upload -- "<folder>" --local    # fills the local R2 simulator
 npm run dev                             # http://127.0.0.1:8787
 npm test                                # endpoint checks; BASE=... KEY=... for a deployed Worker
 ```
-
-### Filing and ordering albums from the command line
-
-```
-node scripts/upload.mjs "<folder>" --type=released --artist="Name" --order="oldest album, ..., newest album"
-```
-
-`--type` (released, ep, single) files everything in the folder in that row
-whatever the folders are called, `--order` sets the albums' order on the artist page (by album or
-folder name, oldest first), and `--artist` names the artist for files whose tags don't.

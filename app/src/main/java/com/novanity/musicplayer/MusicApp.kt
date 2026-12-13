@@ -73,7 +73,7 @@ class MusicApp : Application() {
         com.novanity.musicplayer.ui.components.Avatars.decode = { bytes -> android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
         ArtworkLoader.provider = AndroidArtworkProvider(appContext) { coverId -> cloud.coverFile(coverId) }
         CloudCovers.localFile = { coverId -> File(appContext.filesDir, "covers/$coverId.jpg").takeIf { it.isFile } }
-        CloudCovers.remoteUri = { coverId -> cloud.config.value.takeIf { it.isSet }?.let { Uri.parse("${it.serverUrl}/cover/$coverId") } }
+        CloudCovers.remoteUri = { coverId -> cloud.coverUrl(coverId)?.let(Uri::parse) }
 
         // Downloads run in a WorkManager job; pick the queue back up if the app was closed mid-way.
         container.downloads.startRunner = { DownloadWorker.start(appContext) }

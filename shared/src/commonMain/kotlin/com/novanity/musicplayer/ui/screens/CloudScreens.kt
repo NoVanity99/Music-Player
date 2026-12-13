@@ -83,7 +83,7 @@ fun CloudStatusLine(status: CloudStatus, modifier: Modifier = Modifier) {
     val (text, color) = when (status) {
         CloudStatus.NotConfigured -> "Not connected" to MaterialTheme.colorScheme.onSurfaceVariant
         CloudStatus.Loading -> "Connecting…" to MaterialTheme.colorScheme.onSurfaceVariant
-        is CloudStatus.Online -> "Connected • ${if (status.songs == 1) "1 song" else "${status.songs} songs"} in the cloud" to MaterialTheme.colorScheme.primary
+        is CloudStatus.Online -> "Connected • ${if (status.songs == 1) "1 song" else "${status.songs} songs"} in the library" to MaterialTheme.colorScheme.primary
         is CloudStatus.Offline -> status.message to MaterialTheme.colorScheme.onSurfaceVariant
         is CloudStatus.Error -> status.message to MaterialTheme.colorScheme.error
     }
@@ -172,7 +172,7 @@ fun CloudSetupScreen(vm: LibraryViewModel) {
             Text("Connect your music", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             Text(
-                "Vanity Player streams your own music from your cloud server. Enter the server address and access key to get started.",
+                "Vanity Player streams your own music from your music server. Enter the server address and access key to get started.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -270,7 +270,7 @@ internal fun DownloadsScreen(actions: SongActions, contentPadding: PaddingValues
             if (downloaded.isNotEmpty()) item { SectionHeader("On this device") }
         }
         if (downloaded.isEmpty() && inProgress.isEmpty()) {
-            item { EmptyHint("Nothing downloaded yet. Open the menu on a cloud song, album or playlist and choose Download.") }
+            item { EmptyHint("Nothing downloaded yet. Open the menu on a song, album or playlist and choose Download.") }
         }
         songItems(downloaded, likedIds, actions, "Downloads")
     }
@@ -278,7 +278,7 @@ internal fun DownloadsScreen(actions: SongActions, contentPadding: PaddingValues
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete all downloads?") },
-            text = { Text("This frees ${formatBytes(used)}. The songs stay in your cloud library and can be downloaded again.") },
+            text = { Text("This frees ${formatBytes(used)}. The songs stay in your library and can be downloaded again.") },
             confirmButton = { TextButton(onClick = { vm.deleteAllDownloads(); confirmDelete = false }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )

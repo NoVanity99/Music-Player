@@ -106,7 +106,7 @@ private fun HomeContent(actions: SongActions, contentPadding: PaddingValues) {
                 EmptyState(
                     icon = Icons.Rounded.LibraryMusic,
                     title = "No music yet",
-                    message = "Your cloud library is empty. Upload music to your server with the upload script, then refresh.",
+                    message = "The library is empty. Add music to the shared folder on the music server, then refresh.",
                     action = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Button(onClick = vm::refreshCloud) { Text("Refresh") }

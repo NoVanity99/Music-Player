@@ -18,7 +18,6 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.Assume.assumeTrue
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -28,8 +27,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The whole cloud flow against a running Worker (`npm run dev` in /cloud with test songs uploaded):
- * `CLOUD_TEST_URL=http://127.0.0.1:8787 CLOUD_TEST_KEY=dev-key ./gradlew :desktopApp:test --tests '*CloudFlowTest*'`
+ * The whole streaming flow: the account server's config names a music server (a real one, sharing
+ * a folder of test songs on localhost), and the app streams, seeks, downloads and plays offline.
  */
 class CloudFlowTest {
     private fun waitFor(what: String, timeoutMs: Long = 20_000, check: () -> Boolean) {
@@ -43,10 +42,17 @@ class CloudFlowTest {
 
     @Test
     fun connectStreamSeekDownloadAndPlayOffline() {
-        val url = System.getenv("CLOUD_TEST_URL")
-        assumeTrue("CLOUD_TEST_URL not set", !url.isNullOrBlank())
-        val key = System.getenv("CLOUD_TEST_KEY") ?: "dev-key"
+        val key = "dev-key"
+        val url = "https://accounts.test"
         val dir = Files.createTempDirectory("cloudflow").toFile()
+        val music = File(dir, "music/Band/Album").apply { mkdirs() }
+        writeTestTrack(File(music, "long.mp3"), 40.0, 330.0, "Long", "Band", "Album", 1)
+        writeTestTrack(File(music, "short.flac"), 5.0, 440.0, "Short", "Band", "Album", 2)
+        javax.imageio.ImageIO.write(java.awt.image.BufferedImage(300, 300, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", File(music, "cover.jpg"))
+        val folder = com.novanity.musicplayer.desktop.server.FolderLibrary(File(dir, "server/index.json"), File(dir, "server/covers"), com.novanity.musicplayer.desktop.server.TagReader::read)
+        folder.scan(File(dir, "music"))
+        val server = com.novanity.musicplayer.desktop.server.MusicServer(folder, key, 0).also { it.start() }
+        val base = "http://127.0.0.1:${server.port}"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var offline = false
         val errors = mutableListOf<String>()
@@ -60,8 +66,13 @@ class CloudFlowTest {
             appScope = scope,
             httpGet = { u, headers ->
                 if (offline) throw java.io.IOException("offline")
-                val (status, body) = UpdateCore.getText(u, "VanityPlayer-test", 32_000_000, headers)
-                HttpText(status, body)
+                // The account server only hands out the owner's settings, here the music server's address.
+                if (u.startsWith(url)) {
+                    if (u.endsWith("/config")) HttpText(200, """{"musicServer":"$base"}""") else HttpText(404, "")
+                } else {
+                    val (status, body) = UpdateCore.getText(u, "VanityPlayer-test", 32_000_000, headers)
+                    HttpText(status, body)
+                }
             },
             cloudFiles = DesktopCloudFiles(dir),
         )
@@ -82,8 +93,8 @@ class CloudFlowTest {
         waitFor("songs merged") { graph.musicRepository.songs.value.orEmpty().any { it.source == SongSource.CLOUD } }
         val songs = graph.musicRepository.songs.value!!
         println("Cloud songs: " + songs.map { "${it.title} (${it.durationMs / 1000}s)" })
-        assertTrue(songs.all { it.source == SongSource.CLOUD && it.id < 0 && it.uri.startsWith(url) })
-        val song = songs.first { it.coverId != null }
+        assertTrue(songs.all { it.source == SongSource.CLOUD && it.id < 0 && it.uri.startsWith(base) })
+        val song = songs.first { it.title == "Long" && it.coverId != null }
 
         // The cover comes down with the key and is kept on disk.
         val cover = runBlocking { cloud.coverFile(song.coverId!!) }
@@ -133,6 +144,7 @@ class CloudFlowTest {
         // Whether the cancel won the race or not, the queue ends up consistent.
         runBlocking { assertEquals(DownloadsRepository.Outcome.FINISHED, graph.downloads.processQueue()) }
         player.release()
+        server.stop()
         dir.deleteRecursively()
     }
 }

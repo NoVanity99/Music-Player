@@ -15,6 +15,13 @@ user-facing change (and running the tests):
 
 See RELEASING.md for the details.
 
+## Where the music lives
+
+The music streams from a folder on the owner's Mac (Settings → Music server in the Mac app), not
+from Cloudflare. The Cloudflare Worker in `cloud/` is only the account server (sign-in, friends,
+messages, settings); its R2 bucket holds only `config.json` and profile pictures. Don't add music
+storage or streaming back to Cloudflare.
+
 ## This project is separate from the Vanity launcher
 
 Vanity Player (this repository) and the Vanity launcher (`NoVanity99/Vanity`) are separate
@@ -25,9 +32,10 @@ say so instead of acting on them.
 
 ## Filing albums by size
 
-Every album in the cloud is filed in its artist-page row by its size: 1 song goes in Singles, 2-6
-songs in EPs, 7 or more songs in Albums. This applies to newly added music and to what is
-already there (an album that grows moves rows). `cloud/scripts/upload.mjs` does this on every run;
-do the same when editing `library.json` by hand. An explicit instruction from the owner (or
-`--type`) wins. Artist pages have exactly three rows, titled "Albums", "EPs" and "Singles"; the
+Every album in the library is filed in its artist-page row by its size: 1 song goes in Singles,
+2-6 songs in EPs, 7 or more songs in Albums. This applies to newly added music and to what is
+already there (an album that grows moves rows). The Mac music server
+(`desktopApp/.../desktop/server/FolderLibrary.kt`) does this on every scan of the shared folder. An
+explicit instruction from the owner (or a folder named "Albums", "EPs" or "Singles") wins. Artist
+pages have exactly three rows, titled "Albums", "EPs" and "Singles"; the
 old Custom albums and Unreleased songs rows are gone and must not come back.

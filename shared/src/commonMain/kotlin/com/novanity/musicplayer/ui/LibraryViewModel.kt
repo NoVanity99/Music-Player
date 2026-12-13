@@ -274,7 +274,7 @@ class LibraryViewModel(
     fun requestShare(kind: String, title: String, subtitle: String, songs: List<Song>) {
         if (!canMessage) return notify("Sign in to share music with friends.")
         val ids = social?.cloudIds(songs).orEmpty()
-        if (ids.isEmpty()) return notify("Only music from the cloud can be shared.")
+        if (ids.isEmpty()) return notify("Only music from the library can be shared.")
         pendingShare = com.novanity.musicplayer.data.SharedMusic(kind, title, subtitle, ids)
     }
 

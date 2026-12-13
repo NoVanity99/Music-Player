@@ -158,7 +158,7 @@ class DownloadsRepository(
                 val meta = runCatching { json.decodeFromString(CloudSong.serializer(), row.metaJson) }.getOrNull()
                 val config = cloud.config.value
                 if (meta == null || !config.isSet) {
-                    dao().upsert(row.copy(status = DownloadEntity.STATUS_FAILED, error = "The cloud library isn't connected."))
+                    dao().upsert(row.copy(status = DownloadEntity.STATUS_FAILED, error = "The music server can't be reached."))
                     continue
                 }
                 val remaining = { rows.value.count { it.status == DownloadEntity.STATUS_QUEUED }.coerceAtLeast(1) }

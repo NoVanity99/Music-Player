@@ -18,6 +18,7 @@ class DesktopPlatformUi(
     private val parent: java.awt.Component?,
     override val discordStatus: kotlinx.coroutines.flow.StateFlow<String>? = null,
     override val openMiniPlayer: (() -> Unit)? = null,
+    override val musicHost: com.novanity.musicplayer.platform.MusicHost? = null,
 ) : PlatformUi {
     override val isDesktop = true
     override val supportsDynamicColor = false
