@@ -54,19 +54,17 @@ data class ListenSession(
 @Serializable
 data class QueuedAdd(val songId: String = "", val from: String = "")
 
-/** Music shared in a message: a song, album, EP, single or playlist, as the cloud songs it holds. */
+/** Music shared in a message: a song, album or playlist, as the cloud songs it holds. */
 @Serializable
 data class SharedMusic(
-    /** "song", "album", "ep", "single" or "playlist". */
+    /** "song", "album" or "playlist" (older messages may say "ep" or "single": shown as albums). */
     val kind: String = "song",
     val title: String = "",
     val subtitle: String = "",
     val songIds: List<String> = emptyList(),
 ) {
     val label: String get() = when (kind) {
-        "album" -> "Album"
-        "ep" -> "EP"
-        "single" -> "Single"
+        "album", "ep", "single" -> "Album"
         "playlist" -> "Playlist"
         else -> "Song"
     }

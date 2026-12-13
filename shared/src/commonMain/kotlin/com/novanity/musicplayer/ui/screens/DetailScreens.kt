@@ -476,12 +476,7 @@ private fun AlbumScreen(albumId: Long, actions: SongActions, contentPadding: Pad
         }
     }
 
-    val shareKind = when (album.kind) {
-        com.novanity.musicplayer.data.AlbumKind.EP -> "ep"
-        com.novanity.musicplayer.data.AlbumKind.SINGLE -> "single"
-        else -> "album"
-    }
-    val albumMenu = actions.collectionMenu(album.songs, actions.shareMenu(shareKind, album.title, album.artist, album.songs))
+    val albumMenu = actions.collectionMenu(album.songs, actions.shareMenu("album", album.title, album.artist, album.songs))
     CollectionScaffold(album.title, tint, { vm.back() }, albumMenu, contentPadding) {
         item {
             Hero(

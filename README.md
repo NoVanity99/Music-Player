@@ -26,7 +26,7 @@ Both download and install the newest release; after that the player updates itse
   duration or play count, plus a "Liked only" filter
 - Collaborations: credits like "Drake & Future" or "A feat. B" link to each artist separately (or
   say the artist isn't in your library); band names like "Mumford & Sons" stay whole. Artist pages
-  show a short Wikipedia bio and their music in three rows: Albums, EPs and Singles
+  show a short Wikipedia bio and their albums, newest at the top and oldest at the bottom
 - Your stats: time listened, plays, streak, a listening personality with an hour-of-day chart, and
   top artists, songs and albums for 7 days, 30 days or all time
 - Made for you: daily mixes (Forgotten favorites, Deep cuts, Time machine, Never played)
@@ -61,8 +61,9 @@ port, forward TCP 8787 to the Mac once in the router's settings. Behind CGNAT th
 reached from outside the home. The log is `~/Library/Logs/Vanity Music Server.log`.
 
 Songs are identified by the SHA-256 of their file, exactly as before, so likes, playlists and
-downloads keep working. Albums are filed by size (1 song a Single, 2-6 an EP, 7 or more an Album)
-unless a folder named "Albums", "EPs" or "Singles" says otherwise. A `vanity-library.json` (the old
+downloads keep working. Every release is an album. The first time an album turns up, its songs
+keep the order of their tags; after that, a song added to it becomes track 1 and the rest move down
+one, with no track number used twice. A `vanity-library.json` (the old
 cloud library.json) in the folder keeps the old dates, hand-fixed names and removed songs.
 
 The Mac must be on and online for others to listen. Downloads keep playing

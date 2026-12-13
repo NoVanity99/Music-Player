@@ -800,7 +800,6 @@ class LibraryViewModel(
                 },
                 songs = sorted,
                 dateAdded = sorted.maxOf { it.dateAdded },
-                kind = sorted.first().albumKind ?: com.novanity.musicplayer.data.AlbumKind.forSize(sorted.size),
                 year = sorted.maxOf { it.year },
             )
         }
@@ -823,7 +822,7 @@ class LibraryViewModel(
             )
         }
 
-        // Singles belong to everyone credited on them. Anyone credited on a single who has no
+        // A one-song release belongs to everyone credited on it. Anyone credited on one who has no
         // page yet (they only ever appear alongside someone else) gets one, holding the songs
         // they're credited on.
         val known = artists.mapTo(HashSet()) { it.name.lowercase() }
@@ -837,7 +836,7 @@ class LibraryViewModel(
                 guests.getOrPut(key) { part.name to ArrayList() }.second += song
             }
         }
-        val singleIds = albums.filter { it.kind == com.novanity.musicplayer.data.AlbumKind.SINGLE }.mapTo(HashSet()) { it.id }
+        val singleIds = albums.filter { it.songs.size == 1 }.mapTo(HashSet()) { it.id }
         val guestArtists = guests.values
             .filter { (_, credited) -> credited.any { it.albumId in singleIds } }
             .map { (name, credited) ->

@@ -69,7 +69,7 @@ class SongActions(
         toast("Playing ${song.title} radio")
     }
 
-    /** "Share with a friend", for a song, album, EP, single or playlist (only when signed in). */
+    /** "Share with a friend", for a song, album or playlist (only when signed in). */
     fun shareMenu(kind: String, title: String, subtitle: String, songs: List<Song>): List<MenuAction> =
         if (!library.canMessage || songs.none { it.cloudId != null }) emptyList()
         else listOf(MenuAction("Share with a friend", Icons.Rounded.Share) { library.requestShare(kind, title, subtitle, songs) })

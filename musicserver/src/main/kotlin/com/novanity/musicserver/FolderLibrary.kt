@@ -22,7 +22,6 @@ data class LibrarySong(
     val coverId: String? = null,
     val addedAt: Long = 0,
     val path: String = "",
-    val albumType: String = "",
     val year: Int = 0,
     /** Names corrected by hand in the old cloud library: they win over the file's tags. */
     val edited: Boolean = false,
@@ -51,11 +50,13 @@ data class FileTags(
  * downloads keep pointing at the same songs. Hashing and tag reading are cached by path, size and
  * modified time, so a rescan only reads new or changed files.
  *
- * Artist pages have three rows: an album with 1 song is a Single, 2-6 songs an EP, 7 or more an
- * Album. A folder named "Albums", "EPs" or "Singles" (at any level) files its music in that row.
+ * Track numbers: the first time an album turns up, its songs keep the order of their tags. From
+ * then on, a song added to that album becomes track 1 and every song already there moves down
+ * one. Every album is numbered 1, 2, 3... with no number used twice. The order is kept in the
+ * index, so it survives restarts.
  *
  * A `vanity-library.json` (or `.vanity-library.json`) in the folder (the old cloud library.json) keeps the old "added" dates,
- * names fixed by hand, album order, rows chosen by hand and songs taken out on purpose.
+ * names fixed by hand and songs taken out on purpose.
  */
 class FolderLibrary(
     private val indexFile: File,
@@ -67,7 +68,12 @@ class FolderLibrary(
     private data class Cached(val stamp: String, val song: LibrarySong)
 
     @Serializable
-    private data class Index(val files: Map<String, Cached> = emptyMap(), val added: Map<String, Long> = emptyMap())
+    private data class Index(
+        val files: Map<String, Cached> = emptyMap(),
+        val added: Map<String, Long> = emptyMap(),
+        /** Each album's songs (by id) in track order, first to last. */
+        val albums: Map<String, List<String>> = emptyMap(),
+    )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private var index: Index = runCatching { json.decodeFromString(Index.serializer(), indexFile.readText()) }.getOrDefault(Index())
@@ -100,7 +106,6 @@ class FolderLibrary(
         val seed = SEED_NAMES.map { File(folder, it) }.firstOrNull { it.isFile }
             ?.let { runCatching { json.decodeFromString(LibraryFile.serializer(), it.readText()) }.getOrNull() }
         val seedById = seed?.songs?.associateBy { it.id }.orEmpty()
-        val seedHandFiled = seed?.let { handFiled(it.songs) }.orEmpty()
         val removedIds = seed?.removed?.toSet().orEmpty()
 
         val cached = index.files
@@ -119,7 +124,7 @@ class FolderLibrary(
             if (song.id in removedIds) continue
             val firstSeen = seedById[song.id]?.addedAt?.takeIf { it > 0 } ?: added[song.id] ?: now()
             added[song.id] = firstSeen
-            var s = song.copy(path = rel, addedAt = firstSeen, albumType = rowFolder(rel) ?: seedHandFiled[song.id].orEmpty())
+            var s = song.copy(path = rel, addedAt = firstSeen)
             seedById[song.id]?.let { old ->
                 if (old.year > 0) s = s.copy(year = old.year)
                 if (old.edited) s = s.copy(title = old.title, artist = old.artist, albumArtist = old.albumArtist, album = old.album, track = old.track, disc = old.disc, edited = true)
@@ -128,9 +133,16 @@ class FolderLibrary(
         }
         // The same file twice is one song.
         val unique = found.distinctBy { it.first.id }
-        val filed = fileBySize(unique.map { it.first })
-            .sortedWith(compareBy<LibrarySong>({ (it.albumArtist.ifBlank { it.artist }).lowercase() }, { it.album.lowercase() }, { it.disc }, { it.track }, { it.title.lowercase() }))
-        index = Index(fresh, added)
+        // A file that changed (new tags) gets a new id: it keeps its place in the album by its path.
+        val renamed = HashMap<String, String>()
+        for ((path, now) in fresh) {
+            val before = cached[path]?.song?.id ?: continue
+            if (before != now.song.id) renamed[before] = now.song.id
+        }
+        val (numbered, albumOrder) = number(unique.map { it.first }, index.albums, renamed)
+        val filed = numbered
+            .sortedWith(compareBy<LibrarySong>({ (it.albumArtist.ifBlank { it.artist }).lowercase() }, { it.album.lowercase() }, { it.track }, { it.title.lowercase() }))
+        index = Index(fresh, added, albumOrder)
         runCatching {
             indexFile.parentFile?.mkdirs()
             val tmp = File(indexFile.path + ".tmp")
@@ -203,43 +215,42 @@ class FolderLibrary(
 
         private fun stampOf(f: File) = "${f.length()}:${f.lastModified()}"
 
-        /** Which row a folder name asks for ("Albums", "EPs", "Singles" at any level), or null. */
-        fun rowFolder(rel: String): String? {
-            for (part in rel.split('/').dropLast(1)) {
-                val p = part.trim()
-                when {
-                    Regex("^(released|released albums?|albums?|studio albums?)$", RegexOption.IGNORE_CASE).matches(p) -> return "released"
-                    Regex("^(eps?|e\\.p\\.s?)$", RegexOption.IGNORE_CASE).matches(p) -> return "ep"
-                    Regex("^singles?$", RegexOption.IGNORE_CASE).matches(p) -> return "single"
-                }
-            }
-            return null
-        }
-
-        /** The row for an album nobody filed by hand: 1 song a single, 2-6 an EP, 7 or more an album. */
-        fun sizeType(count: Int) = when {
-            count <= 1 -> "single"
-            count <= 6 -> "ep"
-            else -> "released"
-        }
-
         /** One album, the way the app groups it: by album artist, else by folder, else by artist. */
         fun albumKey(s: LibrarySong): String =
             "${(s.albumArtist.trim().ifBlank { s.path.substringBeforeLast('/', "") }.ifBlank { s.artist }).lowercase()}|${s.album.lowercase()}"
 
-        /** Every album gets its row by size, unless one of its songs was filed by hand (albumType set). */
-        fun fileBySize(songs: List<LibrarySong>): List<LibrarySong> =
-            songs.groupBy(::albumKey).values.flatMap { group ->
-                val type = group.firstOrNull { it.albumType.isNotBlank() }?.albumType ?: sizeType(group.size)
-                group.map { it.copy(albumType = type) }
+        /**
+         * Numbers every album 1, 2, 3... (disc 1), never using a number twice, and returns the songs
+         * with the order to keep for next time. An album seen before keeps its order ([before], with
+         * [renamed] mapping old ids to new ones) and its new songs go on top, newest first. An album
+         * seen for the first time follows its tags.
+         */
+        fun number(
+            songs: List<LibrarySong>,
+            before: Map<String, List<String>>,
+            renamed: Map<String, String> = emptyMap(),
+        ): Pair<List<LibrarySong>, Map<String, List<String>>> {
+            val byTags = compareBy<LibrarySong>({ it.disc }, { if (it.track > 0) it.track else Int.MAX_VALUE }, { it.title.lowercase() }, { it.path })
+            val order = HashMap<String, List<String>>()
+            val out = ArrayList<LibrarySong>(songs.size)
+            for ((key, group) in songs.groupBy(::albumKey)) {
+                val byId = group.associateBy { it.id }
+                val known = before[key]
+                val ids = if (known == null) {
+                    group.sortedWith(byTags).map { it.id }
+                } else {
+                    val kept = known.map { renamed[it] ?: it }.filter { it in byId }.distinct()
+                    val keptSet = kept.toHashSet()
+                    val added = group.filter { it.id !in keptSet }
+                        .sortedWith(compareByDescending<LibrarySong> { it.addedAt }.then(byTags))
+                        .map { it.id }
+                    added + kept
+                }
+                order[key] = ids
+                ids.forEachIndexed { i, id -> out += byId.getValue(id).copy(track = i + 1, disc = 1) }
             }
-
-        /** Songs of the old cloud library whose row differs from what their size gives: filed by hand. */
-        fun handFiled(old: List<LibrarySong>): Map<String, String> =
-            old.groupBy(::albumKey).values.flatMap { group ->
-                val bySize = sizeType(group.size)
-                group.filter { it.albumType.isNotBlank() && it.albumType != bySize }.map { it.id to it.albumType }
-            }.toMap()
+            return out to order
+        }
 
         fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 

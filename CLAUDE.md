@@ -31,12 +31,13 @@ attached to the session and a request sounds like it could be for either. Reques
 "the launcher", scanning launchers, Trending or Most hyped belong to the launcher's own sessions:
 say so instead of acting on them.
 
-## Filing albums by size
+## Albums only, newest songs on top
 
-Every album in the library is filed in its artist-page row by its size: 1 song goes in Singles,
-2-6 songs in EPs, 7 or more songs in Albums. This applies to newly added music and to what is
-already there (an album that grows moves rows). Vanity Music Server
-(`musicserver/.../FolderLibrary.kt`) does this on every scan of the shared folder. An
-explicit instruction from the owner (or a folder named "Albums", "EPs" or "Singles") wins. Artist
-pages have exactly three rows, titled "Albums", "EPs" and "Singles"; the
-old Custom albums and Unreleased songs rows are gone and must not come back.
+Everything in the library is an album: there are no EPs or Singles anywhere in the player, and
+they must not come back (nor the old Custom albums and Unreleased songs rows). An artist page has one
+"Albums" list, newest album at the top and oldest at the bottom.
+
+Track numbers are set by Vanity Music Server (`musicserver/.../FolderLibrary.kt`, `number`) on
+every scan. The first time an album turns up, its songs keep the order of their tags. After that, a
+song added to the album becomes track 1 and every song already there moves down one. An album is
+always numbered 1, 2, 3... with no number used twice. The order is saved in the server's index.

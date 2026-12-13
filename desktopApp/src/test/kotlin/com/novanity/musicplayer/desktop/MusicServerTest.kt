@@ -44,7 +44,7 @@ class MusicServerTest {
         return http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray())
     }
 
-    /** A folder with a 7-song album, a 2-song EP, a single in a "Singles" folder and a cover.jpg. */
+    /** A folder with a 7-song album, two 2-song albums (one in a "Singles" folder) and a cover.jpg. */
     private fun musicFolder(): File {
         val root = Files.createTempDirectory("music").toFile()
         val album = File(root, "Band/Big Album").apply { mkdirs() }
@@ -55,7 +55,6 @@ class MusicServerTest {
         writeTestTrack(File(ep, "a.mp3"), 0.4, 300.0, "Ep One", "Band", "Short", 1)
         writeTestTrack(File(ep, "b.mp3"), 0.4, 320.0, "Ep Two", "Band", "Short", 2)
         val singles = File(root, "Band/Singles/Long One").apply { mkdirs() }
-        // In a "Singles" folder, so it's a single whatever its size.
         writeTestTrack(File(singles, "x.wav"), 0.3, 400.0, "Hit", "Band", "Long One", 1)
         writeTestTrack(File(singles, "y.wav"), 0.3, 410.0, "Hit 2", "Band", "Long One", 2)
         File(root, ".hidden").mkdirs()
@@ -81,9 +80,9 @@ class MusicServerTest {
         assertEquals("audio/flac", first.mime)
         assertEquals("Band/Big Album/1.flac", first.path)
         assertTrue(first.durationMs in 300..600, "duration ${first.durationMs}")
-        assertEquals(setOf("released"), songs.filter { it.album == "Big Album" }.map { it.albumType }.toSet())
-        assertEquals(setOf("ep"), songs.filter { it.album == "Short" }.map { it.albumType }.toSet())
-        assertEquals(setOf("single"), songs.filter { it.album == "Long One" }.map { it.albumType }.toSet())
+        // Imported for the first time: the tags' order, numbered 1, 2, 3...
+        assertEquals((1..7).map { "Song $it" }, songs.filter { it.album == "Big Album" }.sortedBy { it.track }.map { it.title })
+        assertEquals(listOf(1, 2), songs.filter { it.album == "Long One" }.map { it.track }.sorted())
         assertTrue(songs.none { it.title == "Hidden" })
         // The folder's cover, shrunk to 800 px.
         val cover = library.coverFile(assertNotNull(first.coverId))
@@ -96,10 +95,11 @@ class MusicServerTest {
         reread.scan(root)
         assertEquals(version, reread.version)
 
-        // An album that grows moves rows: the EP becomes an album at 7 songs.
-        for (i in 3..7) writeTestTrack(File(root, "Band/Short/$i.mp3"), 0.3, 330.0 + i, "Ep $i", "Band", "Short", i)
+        // A song added to an album that's already there becomes track 1; the rest move down one.
+        writeTestTrack(File(root, "Band/Short/c.mp3"), 0.3, 333.0, "Ep New", "Band", "Short", 1)
         library.scan(root)
-        assertEquals(setOf("released"), library.songs.filter { it.album == "Short" }.map { it.albumType }.toSet())
+        assertEquals(listOf("Ep New", "Ep One", "Ep Two"), library.songs.filter { it.album == "Short" }.sortedBy { it.track }.map { it.title })
+        assertEquals(listOf(1, 2, 3), library.songs.filter { it.album == "Short" }.map { it.track }.sorted())
         assertTrue(library.version != version)
     }
 
@@ -110,8 +110,7 @@ class MusicServerTest {
         val old = LibraryFile(
             songs = listOf(
                 ids.getValue("Song 1").copy(addedAt = 1_000L, year = 1999, title = "Fixed Name", edited = true),
-                ids.getValue("Ep One").copy(addedAt = 2_000L, albumType = "released"),
-                ids.getValue("Ep Two").copy(albumType = "released"),
+                ids.getValue("Ep One").copy(addedAt = 2_000L),
             ),
             removed = listOf(ids.getValue("Song 7").id),
         )
@@ -123,11 +122,44 @@ class MusicServerTest {
         assertEquals("Fixed Name", fixed.title)
         assertEquals(1_000L, fixed.addedAt)
         assertEquals(1999, fixed.year)
-        // Filed by hand as an album in the old library, so it stays one.
-        assertEquals("released", songs.first { it.title == "Ep One" }.albumType)
         assertEquals(2_000L, songs.first { it.title == "Ep One" }.addedAt)
         assertTrue(songs.none { it.title == "Song 7" })
         assertTrue(ids.getValue("Song 7").id in library.removed)
+    }
+
+    @Test
+    fun newSongsGoOnTopAndNumbersNeverRepeat() {
+        fun song(id: String, track: Int, added: Long, disc: Int = 1) =
+            LibrarySong(id = id, title = id, artist = "Band", album = "A", track = track, disc = disc, addedAt = added, path = "Band/A/$id.mp3")
+        // First import: tags decide (disc, then track; no number goes last on its disc), numbered 1..n.
+        val first = listOf(song("b", 2, 10), song("a", 1, 10), song("c", 1, 10, disc = 2), song("d", 0, 10))
+        val (numbered, order) = FolderLibrary.number(first, emptyMap())
+        assertEquals(listOf("a", "b", "d", "c"), numbered.sortedBy { it.track }.map { it.id })
+        assertEquals(listOf(1, 2, 3, 4), numbered.map { it.track }.sorted())
+        assertTrue(numbered.all { it.disc == 1 })
+
+        // Later: whatever its tag says, a new song is track 1. Two at once: the newest first.
+        val later = numbered + song("x", 3, 20) + song("y", 1, 30)
+        val (again, order2) = FolderLibrary.number(later, order)
+        assertEquals(listOf("y", "x", "a", "b", "d", "c"), again.sortedBy { it.track }.map { it.id })
+        assertEquals((1..6).toList(), again.map { it.track }.sorted())
+
+        // A song taken out closes the gap; a retagged file (new id) keeps its place.
+        val (third, _) = FolderLibrary.number(again.filter { it.id != "x" }.map { if (it.id == "b") it.copy(id = "b2") else it }, order2, renamed = mapOf("b" to "b2"))
+        assertEquals(listOf("y", "a", "b2", "d", "c"), third.sortedBy { it.track }.map { it.id })
+        assertEquals((1..5).toList(), third.map { it.track }.sorted())
+    }
+
+    @Test
+    fun theOrderSurvivesARestart() {
+        val root = musicFolder()
+        val data = Files.createTempDirectory("server").toFile()
+        newLibrary(root, data).scan(root)
+        writeTestTrack(File(root, "Band/Short/c.mp3"), 0.3, 333.0, "Ep New", "Band", "Short", 9)
+        newLibrary(root, data).scan(root)
+        // A fresh start reads the saved order: still on top, not back in tag order.
+        val restarted = newLibrary(root, data).also { it.scan(root) }
+        assertEquals(listOf("Ep New", "Ep One", "Ep Two"), restarted.songs.filter { it.album == "Short" }.sortedBy { it.track }.map { it.title })
     }
 
     @Test
