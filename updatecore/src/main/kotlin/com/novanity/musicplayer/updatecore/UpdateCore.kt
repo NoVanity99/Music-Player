@@ -105,10 +105,12 @@ object UpdateCore {
         }
     }
 
-    /** HTTPS only, except for a server on this machine (development and tests). */
+    /**
+     * Web addresses only. Plain http is allowed because Vanity Music Server runs on the owner's Mac
+     * without a certificate; the app's own updates go through [open], which stays HTTPS only.
+     */
     private fun requireSafe(url: String) {
-        val local = Regex("""^http://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(/.*)?$""").matches(url)
-        require(url.startsWith("https://") || local) { "HTTPS only" }
+        require(url.startsWith("https://") || url.startsWith("http://")) { "Web addresses only" }
     }
 
     /** The server answered with an error status. */
