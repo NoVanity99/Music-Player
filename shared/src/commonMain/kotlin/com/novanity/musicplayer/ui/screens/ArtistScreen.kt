@@ -68,6 +68,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.novanity.musicplayer.data.Album
 import com.novanity.musicplayer.data.ArtistBio
 import com.novanity.musicplayer.data.ArtistLayout
+import com.novanity.musicplayer.data.AlbumSort
+import com.novanity.musicplayer.data.TrackSort
+import com.novanity.musicplayer.data.sortAlbums
+import com.novanity.musicplayer.data.sortTracks
+import com.novanity.musicplayer.data.sortYear
+import com.novanity.musicplayer.ui.components.SortButton
 import com.novanity.musicplayer.ui.components.SongRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -100,8 +106,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** A release's year: from its tags, or else from when it was added. */
-private fun Album.sortYear(): Int = if (year > 0) year else 1970 + (dateAdded / 31_556_952L).toInt()
 
 /**
  * An artist: banner, Play/Shuffle with the bio beside them, then their albums, newest at the top
@@ -115,7 +119,12 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
     val everything = remember(artist) { artist.songs + artist.appearsOn }
     // Only their own releases: albums where they are the album artist. An album they merely
     // feature on (or share a song credit on) stays on its owner's page. Newest on the left.
-    val albums = remember(artist, lib) { lib?.let { artistAlbums(artist, it, vm) }.orEmpty() }
+    val albumSort by vm.albumSort.collectAsStateWithLifecycle()
+    val albumSortDescending by vm.albumSortDescending.collectAsStateWithLifecycle()
+    val trackSort by vm.trackSort.collectAsStateWithLifecycle()
+    val trackSortDescending by vm.trackSortDescending.collectAsStateWithLifecycle()
+    val newestFirst = remember(artist, lib) { lib?.let { artistAlbums(artist, it, vm) }.orEmpty() }
+    val albums = remember(newestFirst, albumSort, albumSortDescending) { sortAlbums(newestFirst, albumSort, albumSortDescending) }
     val layout by vm.artistLayout.collectAsStateWithLifecycle()
     val biosOn by vm.artistBiosEnabled.collectAsStateWithLifecycle()
     // A bio that's already on the device is there from the first frame; a new one is looked up.
@@ -219,7 +228,26 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
             item(key = "albums-header") {
                 Box(fade) { AlbumsHeader(albums.size, layout) { vm.setArtistLayout(it) } }
             }
-            albumItems(albums, layout, artist.name, actions, fade)
+            item(key = "albums-sort") {
+                Box(fade) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SortButton("Albums", AlbumSort.entries, { it.label }, albumSort, albumSortDescending, { vm.chooseAlbumSort(it) })
+                        if (layout == ArtistLayout.DISCOGRAPHY) {
+                            SortButton("Songs", TrackSort.entries, { it.label }, trackSort, trackSortDescending, { vm.chooseTrackSort(it) })
+                        }
+                    }
+                }
+            }
+            val order = AlbumOrder(
+                latestId = newestFirst.firstOrNull()?.id,
+                timeline = albumSort == AlbumSort.YEAR,
+                trackSort = trackSort,
+                trackSortDescending = trackSortDescending,
+            )
+            albumItems(albums, layout, artist.name, actions, fade, order)
         } else {
             // Someone who only appears on other artists' songs: say so instead of leaving a blank page.
             item(key = "no-releases") {
@@ -369,14 +397,18 @@ private fun artistAlbums(artist: com.novanity.musicplayer.data.Artist, lib: com.
         .filter { vm.ownsAlbum(artist.name, it) || it.songs.size == 1 }
         .sortedWith(compareByDescending<Album> { it.sortYear() }.thenByDescending { it.dateAdded }.thenBy { it.title.lowercase() })
 
-/** The albums in the chosen layout, newest at the top. */
-private fun LazyListScope.albumItems(albums: List<Album>, layout: ArtistLayout, pageArtist: String, actions: SongActions, fade: Modifier) {
+/** What the album list needs besides the albums: which is newest, and how songs are sorted. */
+private class AlbumOrder(val latestId: Long?, val timeline: Boolean, val trackSort: TrackSort, val trackSortDescending: Boolean)
+
+/** The albums in the chosen layout and order. */
+private fun LazyListScope.albumItems(albums: List<Album>, layout: ArtistLayout, pageArtist: String, actions: SongActions, fade: Modifier, order: AlbumOrder) {
     when (layout) {
-        ArtistLayout.DISCOGRAPHY -> albums.forEachIndexed { i, album ->
+        ArtistLayout.DISCOGRAPHY -> albums.forEach { album ->
             item(key = "album-${album.id}") {
-                Box(fade.animateItem()) { DiscographyHeader(album, pageArtist, latest = i == 0, actions = actions) }
+                Box(fade.animateItem()) { DiscographyHeader(album, pageArtist, latest = album.id == order.latestId, actions = actions) }
             }
-            album.songs.forEachIndexed { index, song ->
+            val tracks = sortTracks(album.songs, order.trackSort, order.trackSortDescending)
+            tracks.forEachIndexed { index, song ->
                 item(key = "album-${album.id}-${song.id}") {
                     val likedIds by actions.library.likedIds.collectAsStateWithLifecycle()
                     val liked = song.id in likedIds
@@ -386,7 +418,7 @@ private fun LazyListScope.albumItems(albums: List<Album>, layout: ArtistLayout, 
                             liked = liked,
                             trackNumber = song.track.takeIf { it > 0 } ?: (index + 1),
                             subtitle = song.artist,
-                            onClick = { actions.play(album.songs, index, album.title) },
+                            onClick = { actions.play(tracks, index, album.title) },
                             menu = actions.songMenu(song, liked),
                         )
                     }
@@ -395,17 +427,17 @@ private fun LazyListScope.albumItems(albums: List<Album>, layout: ArtistLayout, 
         }
         ArtistLayout.LIST -> albums.forEachIndexed { i, album ->
             item(key = "album-${album.id}") {
-                // The year shows beside the first album of each year, like a timeline.
-                val newYear = i == 0 || albums[i - 1].sortYear() != album.sortYear()
-                Box(fade.animateItem()) { AlbumShelf(album, pageArtist, latest = i == 0, showYear = newYear, last = i == albums.lastIndex, actions = actions) }
+                // Sorted by year, the year shows beside the first album of each year, like a timeline.
+                val newYear = order.timeline && (i == 0 || albums[i - 1].sortYear() != album.sortYear())
+                Box(fade.animateItem()) { AlbumShelf(album, pageArtist, latest = album.id == order.latestId, showYear = newYear, last = i == albums.lastIndex, actions = actions) }
             }
         }
         ArtistLayout.GRID -> item(key = "album-grid") {
             Box(fade.animateItem()) { AlbumGrid(albums, actions) }
         }
-        ArtistLayout.COMPACT -> albums.forEachIndexed { i, album ->
+        ArtistLayout.COMPACT -> albums.forEach { album ->
             item(key = "album-${album.id}") {
-                Box(fade.animateItem()) { AlbumLine(album, pageArtist, latest = i == 0, actions = actions) }
+                Box(fade.animateItem()) { AlbumLine(album, pageArtist, latest = album.id == order.latestId, actions = actions) }
             }
         }
     }

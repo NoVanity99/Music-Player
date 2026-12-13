@@ -476,7 +476,10 @@ private fun AlbumScreen(albumId: Long, actions: SongActions, contentPadding: Pad
         }
     }
 
-    val albumMenu = actions.collectionMenu(album.songs, actions.shareMenu("album", album.title, album.artist, album.songs))
+    val trackSort by vm.trackSort.collectAsStateWithLifecycle()
+    val trackSortDescending by vm.trackSortDescending.collectAsStateWithLifecycle()
+    val tracks = remember(album, trackSort, trackSortDescending) { com.novanity.musicplayer.data.sortTracks(album.songs, trackSort, trackSortDescending) }
+    val albumMenu = actions.collectionMenu(tracks, actions.shareMenu("album", album.title, album.artist, album.songs))
     CollectionScaffold(album.title, tint, { vm.back() }, albumMenu, contentPadding) {
         item {
             Hero(
@@ -505,8 +508,16 @@ private fun AlbumScreen(albumId: Long, actions: SongActions, contentPadding: Pad
                 },
             )
         }
-        item { PlayShuffleRow(album.songs, actions, album.title) }
-        songItems(album.songs, likedIds, actions, album.title, trackNumbers = true, showAlbum = false, discHeaders = true)
+        item { PlayShuffleRow(tracks, actions, album.title) }
+        item(key = "track-sort") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.End) {
+                com.novanity.musicplayer.ui.components.SortButton(
+                    "Songs", com.novanity.musicplayer.data.TrackSort.entries, { it.label }, trackSort, trackSortDescending, { vm.chooseTrackSort(it) },
+                )
+            }
+        }
+        // Disc headings only make sense in track order.
+        songItems(tracks, likedIds, actions, album.title, trackNumbers = true, showAlbum = false, discHeaders = trackSort == com.novanity.musicplayer.data.TrackSort.TRACK && !trackSortDescending)
     }
 }
 

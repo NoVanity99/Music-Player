@@ -49,4 +49,7 @@ album. When nothing is found, the album gets the oldest year among its songs' ta
 Artist pages offer several album layouts (Discography, List, Grid, Compact). The default is
 Discography: each album as a header with its numbered tracks under it, newest first. Every album
 always shows on the artist page; there's no "Show all" button or separate albums page.
+Albums can be sorted by year (newest first by default), alphabetically or by number of songs, and
+the songs in an album by track number (default), alphabetically or by time; picking the chosen
+option again flips its direction (`data/AlbumSorting.kt`).
 

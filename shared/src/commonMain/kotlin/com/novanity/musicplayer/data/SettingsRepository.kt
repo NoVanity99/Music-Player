@@ -178,6 +178,32 @@ class SettingsRepository(private val prefs: KeyValueStore) {
         prefs.putString(KEY_ARTIST_LAYOUT, layout.name)
     }
 
+    private val _albumSort = MutableStateFlow(enumValueOr(prefs.getString(KEY_ALBUM_SORT), AlbumSort.YEAR))
+    /** How an artist's albums are ordered, and whether it's the reverse way (newest first for years). */
+    val albumSort: StateFlow<AlbumSort> = _albumSort.asStateFlow()
+    private val _albumSortDescending = MutableStateFlow(prefs.getBoolean(KEY_ALBUM_SORT_DESC, true))
+    val albumSortDescending: StateFlow<Boolean> = _albumSortDescending.asStateFlow()
+
+    fun setAlbumSort(sort: AlbumSort, descending: Boolean) {
+        _albumSort.value = sort
+        _albumSortDescending.value = descending
+        prefs.putString(KEY_ALBUM_SORT, sort.name)
+        prefs.putBoolean(KEY_ALBUM_SORT_DESC, descending)
+    }
+
+    private val _trackSort = MutableStateFlow(enumValueOr(prefs.getString(KEY_TRACK_SORT), TrackSort.TRACK))
+    /** How the songs inside an album are ordered. */
+    val trackSort: StateFlow<TrackSort> = _trackSort.asStateFlow()
+    private val _trackSortDescending = MutableStateFlow(prefs.getBoolean(KEY_TRACK_SORT_DESC, false))
+    val trackSortDescending: StateFlow<Boolean> = _trackSortDescending.asStateFlow()
+
+    fun setTrackSort(sort: TrackSort, descending: Boolean) {
+        _trackSort.value = sort
+        _trackSortDescending.value = descending
+        prefs.putString(KEY_TRACK_SORT, sort.name)
+        prefs.putBoolean(KEY_TRACK_SORT_DESC, descending)
+    }
+
     /** What you searched for lately, newest first. */
     private val _recentSearches = MutableStateFlow(prefs.getString(KEY_RECENT_SEARCHES)?.split('\n')?.filter { it.isNotBlank() }.orEmpty())
     val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
@@ -301,6 +327,10 @@ class SettingsRepository(private val prefs: KeyValueStore) {
         const val KEY_ARTIST_PICTURES = "artist_pictures"
         const val KEY_AUTOPLAY = "autoplay"
         const val KEY_ARTIST_LAYOUT = "artist_layout"
+        const val KEY_ALBUM_SORT = "album_sort"
+        const val KEY_ALBUM_SORT_DESC = "album_sort_desc"
+        const val KEY_TRACK_SORT = "track_sort"
+        const val KEY_TRACK_SORT_DESC = "track_sort_desc"
         const val KEY_RECENT_SEARCHES = "recent_searches"
         const val KEY_HIDDEN_MODULES = "hidden_modules"
         const val KEY_START_TAB = "start_tab"

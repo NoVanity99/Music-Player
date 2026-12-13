@@ -201,6 +201,18 @@ class LibraryViewModel(
     val artistLayout: StateFlow<com.novanity.musicplayer.data.ArtistLayout> = settings.artistLayout
     fun setArtistLayout(layout: com.novanity.musicplayer.data.ArtistLayout) = settings.setArtistLayout(layout)
 
+    val albumSort: StateFlow<com.novanity.musicplayer.data.AlbumSort> = settings.albumSort
+    val albumSortDescending: StateFlow<Boolean> = settings.albumSortDescending
+    /** Picks how albums are ordered; picking the one already chosen flips its direction. */
+    fun chooseAlbumSort(sort: com.novanity.musicplayer.data.AlbumSort) =
+        settings.setAlbumSort(sort, if (sort == albumSort.value) !albumSortDescending.value else sort.descendingFirst)
+
+    val trackSort: StateFlow<com.novanity.musicplayer.data.TrackSort> = settings.trackSort
+    val trackSortDescending: StateFlow<Boolean> = settings.trackSortDescending
+    /** Picks how songs in an album are ordered; picking the one already chosen flips its direction. */
+    fun chooseTrackSort(sort: com.novanity.musicplayer.data.TrackSort) =
+        settings.setTrackSort(sort, if (sort == trackSort.value) !trackSortDescending.value else sort.descendingFirst)
+
     val recentSearches: StateFlow<List<String>> = settings.recentSearches
     fun addRecentSearch(query: String) = settings.addRecentSearch(query)
     fun removeRecentSearch(query: String) = settings.removeRecentSearch(query)
