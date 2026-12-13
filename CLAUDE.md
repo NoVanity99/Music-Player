@@ -56,7 +56,10 @@ option again flips its direction (`data/AlbumSorting.kt`).
 ## Android Auto
 
 The Android app is an Android Auto media app: `PlaybackService` is a `MediaLibraryService` and
-`playback/CarBrowser.kt` builds what the car shows (Home, Albums, Artists, Playlists tabs, search).
+`playback/CarBrowser.kt` builds what the car shows: Home (Start listening, Made for you mixes, Jump
+back in, Your top artists, Recently added), Albums and Artists in A–Z groups, artist pages (Shuffle,
+Popular, Albums), album pages (Shuffle, numbered songs), Playlists, and search. The player screen has a
+Like button (a custom session command in `PlaybackService`).
 Artwork for Auto, the lock screen and Bluetooth goes through `CoverProvider` (content:// covers),
 because other processes can't read the app's files or fetch covers with the access key.
 

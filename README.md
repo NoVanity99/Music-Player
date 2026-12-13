@@ -35,8 +35,9 @@ Both download and install the newest release; after that the player updates itse
 - Shuffle, repeat, an Up Next queue with drag-to-reorder, a sleep timer that fades out, playback
   speed, crossfade between songs, and synced lyrics from `.lrc` files next to each song
 - Equalizer on Android (system effect with presets)
-- Android Auto: Home, Albums, Artists and Playlists tabs with album covers, voice and typed search,
-  and picking a song plays the rest of its album or playlist after it
+- Android Auto: Home (mixes, Jump back in, top artists, Recently added), A–Z Albums and Artists,
+  artist and album pages with Shuffle, Playlists, voice and typed search, a Like button, and picking
+  a song plays the rest of its album or playlist after it
 - Desktop: keyboard shortcuts (press `?` or F1 to list them), media keys that work even when the window
   isn't focused, right-click menus, hover states and scroll wheel support
 - Discord Rich Presence on desktop ("Listening to" with song, artist, the file's own cover art and time left),

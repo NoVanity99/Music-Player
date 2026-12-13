@@ -15,7 +15,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.google.common.collect.ImmutableList
@@ -42,6 +45,9 @@ import kotlinx.coroutines.launch
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
+    private companion object {
+        const val COMMAND_LIKE = "com.novanity.musicplayer.LIKE"
+    }
 
     private var mediaSession: MediaLibrarySession? = null
     private val car by lazy {
@@ -50,6 +56,7 @@ class PlaybackService : MediaLibraryService() {
             override suspend fun liked() = container.favoritesRepository.songIds.first()
             override suspend fun recent() = container.historyRepository.recentSongIds(50).first()
             override suspend fun playCounts() = container.historyRepository.playCounts.first()
+            override suspend fun events() = container.historyRepository.events.first()
             override suspend fun playlists() = container.playlistRepository.playlists.first().map { it.id to it.name }
             override suspend fun playlistSongs(id: Long) = container.playlistRepository.entries(id).first().sortedBy { it.position }.map { it.songId }
         })
@@ -103,6 +110,14 @@ class PlaybackService : MediaLibraryService() {
 
         restoreLastSession()
 
+        // The heart on Android Auto's (and the notification's) now playing screen follows the song.
+        scope.launch {
+            container.favoritesRepository.songIds.collect { ids ->
+                likedIds = ids.toHashSet()
+                updateLikeButton()
+            }
+        }
+
         // Tell Android Auto when the library changes, so its screens refresh.
         scope.launch {
             container.musicRepository.songs.collect { songs ->
@@ -114,6 +129,24 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
+
+    // ---- The like button on the car's now playing screen ----
+
+    private val likeCommand = SessionCommand(COMMAND_LIKE, android.os.Bundle.EMPTY)
+    private var likedIds: Set<Long> = emptySet()
+
+    private fun likeButton(): CommandButton {
+        val liked = player.currentMediaItem?.songId?.let { it in likedIds } == true
+        return CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            .setDisplayName(if (liked) "Remove from Liked Songs" else "Add to Liked Songs")
+            .setSessionCommand(likeCommand)
+            .build()
+    }
+
+    private fun updateLikeButton() {
+        if (!::player.isInitialized) return
+        mediaSession?.setMediaButtonPreferences(listOf(likeButton()))
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         saveEverything()
@@ -227,6 +260,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             savePosition()
             recordHistory()
+            updateLikeButton()
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -298,6 +332,28 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private inner class SessionCallback : MediaLibrarySession.Callback {
+        /** Every controller (Android Auto, the notification, the app) may use the like button. */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(likeCommand).build())
+                .setMediaButtonPreferences(listOf(likeButton()))
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: android.os.Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != COMMAND_LIKE) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            val songId = player.currentMediaItem?.songId ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+            val liked = songId in likedIds
+            likedIds = if (liked) likedIds - songId else likedIds + songId
+            updateLikeButton()
+            scope.launch(Dispatchers.IO) { container.favoritesRepository.setLiked(songId, !liked) }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         /** Controllers don't send playable URIs over IPC, so resolve them from our library. */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
