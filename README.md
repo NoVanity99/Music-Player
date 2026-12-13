@@ -27,7 +27,9 @@ Both download and install the newest release; after that the player updates itse
 - Collaborations: credits like "Drake & Future" or "A feat. B" link to each artist separately (or
   say the artist isn't in your library); band names like "Mumford & Sons" stay whole. Artist pages
   show a short Wikipedia bio and their albums, newest at the top, laid out as a discography (each
-  album with its tracks), big cards, a grid or slim rows
+  album with its tracks), big cards, a grid or slim rows, plus "Popular with you", "Appears on" and
+  an "In your library" stats card. Album pages end with "About this album" and "More by", and every
+  song has a Song info page (details, your plays, the rest of its album)
 - Your stats: time listened, plays, streak, a listening personality with an hour-of-day chart, and
   top artists, songs and albums for 7 days, 30 days or all time
 - Made for you: daily mixes (Forgotten favorites, Deep cuts, Time machine, Never played)

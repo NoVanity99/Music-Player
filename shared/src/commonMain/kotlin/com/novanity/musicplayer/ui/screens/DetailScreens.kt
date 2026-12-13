@@ -130,6 +130,7 @@ fun DetailScreen(destination: Destination, actions: SongActions, contentPadding:
         Destination.BugReports -> BugReportsPage(actions, contentPadding)
         is Destination.Profile -> ProfilePage(destination.username, actions, contentPadding)
         is Destination.MixDetail -> MixScreen(destination.kind, actions, contentPadding)
+        is Destination.SongDetail -> SongInfoScreen(destination.songId, actions, contentPadding)
     }
 }
 
@@ -518,6 +519,8 @@ private fun AlbumScreen(albumId: Long, actions: SongActions, contentPadding: Pad
         }
         // Disc headings only make sense in track order.
         songItems(tracks, likedIds, actions, album.title, trackNumbers = true, showAlbum = false, discHeaders = trackSort == com.novanity.musicplayer.data.TrackSort.TRACK && !trackSortDescending)
+        albumAboutItems(album, actions)
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

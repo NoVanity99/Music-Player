@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Person
@@ -60,6 +61,7 @@ class SongActions(
         MenuAction("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd) { library.requestAddToPlaylist(listOf(song)) },
         MenuAction("Start radio", Icons.Rounded.Radio) { startRadio(song) },
         MenuAction("Go to album", Icons.Rounded.Album) { library.open(Destination.AlbumDetail(song.albumId)) },
+        MenuAction("Song info", Icons.Rounded.Info) { library.open(Destination.SongDetail(song.id)) },
     ) + artistMenu(song.artist) + downloadMenu(song) + shareMenu("song", song.title, song.artist, listOf(song)) + extra
 
     /** Plays [song], then a mix of songs like it. */

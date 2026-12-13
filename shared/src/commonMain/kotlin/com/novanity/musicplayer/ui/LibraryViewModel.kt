@@ -138,6 +138,8 @@ sealed interface Destination {
     /** Someone else's public profile. */
     data class Profile(val username: String) : Destination
     data class MixDetail(val kind: com.novanity.musicplayer.data.MixKind) : Destination
+    /** Everything about one song (from its menu's "Song info"). */
+    data class SongDetail(val songId: Long) : Destination
 }
 
 @OptIn(FlowPreview::class)
@@ -590,6 +592,13 @@ class LibraryViewModel(
 
     /** Every remembered play, newest first. */
     private val playEvents = history.events.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** When each song was last played (epoch millis). */
+    val lastPlayed: StateFlow<Map<Long, Long>> = playEvents.map { events ->
+        val last = HashMap<Long, Long>()
+        for (e in events) if (e.playedAt > (last[e.songId] ?: 0L)) last[e.songId] = e.playedAt
+        last as Map<Long, Long>
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val statsRange = MutableStateFlow(com.novanity.musicplayer.data.StatsRange.MONTH)
 

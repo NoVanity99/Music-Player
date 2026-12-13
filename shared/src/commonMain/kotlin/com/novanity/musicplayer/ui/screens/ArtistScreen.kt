@@ -146,6 +146,13 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
             .takeIf { it >= 0 }?.plus(1)
     }
     val yourPlays = remember(everything, plays) { everything.sumOf { plays[it.id] ?: 0 } }
+    val lastPlayed by vm.lastPlayed.collectAsStateWithLifecycle()
+    val likedIds by vm.likedIds.collectAsStateWithLifecycle()
+    val appearsOn = remember(everything, newestFirst, lib) {
+        val own = newestFirst.map { it.id }.toSet()
+        everything.map { it.albumId }.distinct().filter { it !in own }.mapNotNull { lib?.albumsById?.get(it) }
+            .sortedWith(compareByDescending<Album> { it.sortYear() }.thenByDescending { it.dateAdded })
+    }
 
     // Load all the artwork on the page first, then show the page in one go (rather than cover by
     // cover). Covers are already on the device, so this takes a moment at most; it never waits long.
@@ -223,6 +230,7 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
             }
         }
         item { Box(fade) { PlayAndAbout(everything, yourTop, rank, bio, actions, artist.name) } }
+        popularItems(yourTop, plays, likedIds, actions, artist.name, fade)
         if (albums.isNotEmpty()) {
             // Every album, newest at the top.
             item(key = "albums-header") {
@@ -259,6 +267,32 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                     )
                 }
+            }
+        }
+        // Other artists' albums they're on.
+        if (appearsOn.isNotEmpty()) {
+            item(key = "appears-on") { Box(fade) { AlbumRow("Appears on", appearsOn, actions) } }
+        }
+        item(key = "artist-stats") {
+            Box(fade) {
+                val facts = remember(artist, albums, everything, plays, lastPlayed, likedIds, rank) {
+                    val last = everything.maxOfOrNull { lastPlayed[it.id] ?: 0L } ?: 0L
+                    val first = everything.filter { it.dateAdded > 0 }.minOfOrNull { it.dateAdded } ?: 0L
+                    val years = albums.map { it.year }.filter { it > 0 }
+                    val liked = everything.count { it.id in likedIds }
+                    buildList {
+                        add(Fact("Albums", "${albums.size}"))
+                        add(Fact("Songs", "${everything.size} \u2022 ${formatTotal(everything.sumOf { it.durationMs })}"))
+                        if (years.isNotEmpty()) add(Fact("Years", if (years.min() == years.max()) "${years.min()}" else "${years.min()}\u2013${years.max()}"))
+                        if (first > 0) add(Fact("First added", formatDay(first * 1000)))
+                        add(Fact("Where", whereText(everything)))
+                        add(Fact("Your plays", formatPlays(yourPlays)))
+                        if (last > 0) add(Fact("Last played", formatWhen(last)))
+                        if (liked > 0) add(Fact("Liked songs", "$liked"))
+                        if (rank != null) add(Fact("Your ranking", "#$rank of your artists"))
+                    }
+                }
+                InfoCard("${artist.name} in your library", facts, Modifier.padding(top = 16.dp))
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
