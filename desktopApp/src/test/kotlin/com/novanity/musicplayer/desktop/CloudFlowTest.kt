@@ -49,9 +49,9 @@ class CloudFlowTest {
         writeTestTrack(File(music, "long.mp3"), 40.0, 330.0, "Long", "Band", "Album", 1)
         writeTestTrack(File(music, "short.flac"), 5.0, 440.0, "Short", "Band", "Album", 2)
         javax.imageio.ImageIO.write(java.awt.image.BufferedImage(300, 300, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", File(music, "cover.jpg"))
-        val folder = com.novanity.musicplayer.desktop.server.FolderLibrary(File(dir, "server/index.json"), File(dir, "server/covers"), com.novanity.musicplayer.desktop.server.TagReader::read)
+        val folder = com.novanity.musicserver.FolderLibrary(File(dir, "server/index.json"), File(dir, "server/covers"), com.novanity.musicserver.TagReader::read)
         folder.scan(File(dir, "music"))
-        val server = com.novanity.musicplayer.desktop.server.MusicServer(folder, key, 0).also { it.start() }
+        val server = com.novanity.musicserver.MusicServer(folder, key, 0).also { it.start() }
         val base = "http://127.0.0.1:${server.port}"
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var offline = false

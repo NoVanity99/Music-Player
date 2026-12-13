@@ -5,11 +5,11 @@ import com.novanity.musicplayer.data.CloudFiles
 import com.novanity.musicplayer.data.CloudRepository
 import com.novanity.musicplayer.data.CloudStatus
 import com.novanity.musicplayer.data.HttpText
-import com.novanity.musicplayer.desktop.server.FolderLibrary
-import com.novanity.musicplayer.desktop.server.LibraryFile
-import com.novanity.musicplayer.desktop.server.LibrarySong
-import com.novanity.musicplayer.desktop.server.MusicServer
-import com.novanity.musicplayer.desktop.server.TagReader
+import com.novanity.musicserver.FolderLibrary
+import com.novanity.musicserver.LibraryFile
+import com.novanity.musicserver.LibrarySong
+import com.novanity.musicserver.MusicServer
+import com.novanity.musicserver.TagReader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -208,6 +208,41 @@ class MusicServerTest {
     }
 
     @Test
+    fun atHomeTheHomeNetworkAddressIsUsed() = runBlocking {
+        val root = musicFolder()
+        val library = newLibrary(root).also { it.scan(root) }
+        val server = MusicServer(library, "secret", 0).also { it.start() }
+        val lan = "http://127.0.0.1:${server.port}"
+        val dir = Files.createTempDirectory("app").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // The internet address can't be reached from inside the home (no loopback on the router).
+        val fetch: suspend (String, Map<String, String>) -> HttpText = { url, headers ->
+            when {
+                url.startsWith("https://accounts.test") -> HttpText(200, """{"musicServer":"http://203.0.113.1:1","musicServerLan":"$lan"}""")
+                url.startsWith("http://203.0.113.1") -> throw java.io.IOException("unreachable")
+                else -> withContext(Dispatchers.IO) {
+                    val r = get(url, *headers.toList().toTypedArray())
+                    HttpText(r.statusCode(), String(r.body()))
+                }
+            }
+        }
+        val repo = CloudRepository(
+            PropertiesStore(File(dir, "secure.properties")), PropertiesStore(File(dir, "cache.properties")), fetch,
+            CloudFiles.None, scope, flowOf(emptyList()), CloudConfig("https://accounts.test", "secret"), pollMs = 50,
+        )
+        try {
+            withTimeout(10_000) { while (repo.songs.value.size != 11) delay(20) }
+            assertTrue(repo.songs.value.all { it.uri.startsWith("$lan/stream/") }, repo.songs.value.first().uri)
+            assertNotNull(repo.coverUrl("abc")).let { assertTrue(it.startsWith(lan)) }
+            // Discord can't reach the home network: covers for it use the internet address.
+            assertEquals("http://203.0.113.1:1/art/abc.jpg", repo.publicArtUrl("abc"))
+        } finally {
+            scope.cancel()
+            server.stop()
+        }
+    }
+
+    @Test
     fun withoutAMusicServerOnlyDownloadsShow() = runBlocking {
         val dir = Files.createTempDirectory("app").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -240,10 +275,10 @@ class RouterPortTest {
     @Test
     fun privateAddressesCantBeReachedFromTheInternet() {
         for (ip in listOf("10.0.0.1", "192.168.1.20", "172.20.3.4", "100.72.1.1", "127.0.0.1", "garbage")) {
-            assertTrue(com.novanity.musicplayer.desktop.server.RouterPort.isPrivate(ip), ip)
+            assertTrue(com.novanity.musicserver.RouterPort.isPrivate(ip), ip)
         }
         for (ip in listOf("203.0.113.7", "81.2.69.160", "172.32.0.1", "100.128.0.1")) {
-            assertTrue(!com.novanity.musicplayer.desktop.server.RouterPort.isPrivate(ip), ip)
+            assertTrue(!com.novanity.musicserver.RouterPort.isPrivate(ip), ip)
         }
     }
 }

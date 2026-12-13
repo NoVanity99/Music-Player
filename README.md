@@ -42,26 +42,34 @@ Both download and install the newest release; after that the player updates itse
 
 ## Music server
 
-The music streams from a folder on the owner's Mac, with no tunnel. In the Mac app, an admin turns
-on **Settings → Music server** and picks the folder. The app then serves the folder on port 8787
-(`/library`, `/library/version`, `/stream/:id`, `/cover/:id`, `/art/:id.jpg`), asks the home router
-to open that port (UPnP), and saves `http://<home internet address>:8787` as `musicServer` in the
-account server's config, so every app picks it up within a minute. It checks the router and the
-address again every 5 minutes (home addresses change), rescans the folder every minute and keeps
-the Mac awake. If the router won't open the port, forward TCP 8787 to the Mac in the router's
-settings. Behind CGNAT (some mobile and fibre providers) the Mac can't be reached directly; then
-put a tunnel or domain address in the optional Address field instead.
+The music streams from a folder on the owner's Mac through **Vanity Music Server**, a small
+background program that is separate from the player (`musicserver/`). Install
+`VanityMusicServer-<version>-macOS-<AppleSilicon|Intel>.pkg` from the release once; there is
+nothing to set up. It starts at login (a launchd agent), and:
+
+- shares `~/Music` (or the folder named in `~/Library/Application Support/Vanity Music Server/folder.txt`)
+  on port 8787, rescanning it every minute, with the same endpoints the cloud had (`/library`,
+  `/library/version`, `/stream/:id`, `/cover/:id`, `/art/:id.jpg`);
+- asks the home router to open the port (UPnP), with no tunnel, and keeps the Mac awake;
+- reports its internet and home-network addresses to the account server every 5 minutes, signed
+  with a key it makes on first run (the first server to report claims the place; delete
+  `musicServerKey` from config.json to move it to another computer).
+
+Every Vanity Player picks the address up from the account server by itself and uses the closest
+way in: the same computer, then the home network, then the internet. If the router won't open the
+port, forward TCP 8787 to the Mac once in the router's settings. Behind CGNAT the Mac can't be
+reached from outside the home. The log is `~/Library/Logs/Vanity Music Server.log`.
 
 Songs are identified by the SHA-256 of their file, exactly as before, so likes, playlists and
 downloads keep working. Albums are filed by size (1 song a Single, 2-6 an EP, 7 or more an Album)
-unless a folder named "Albums", "EPs" or "Singles" says otherwise. A `vanity-library.json` (the
-old cloud library.json) in the folder keeps the old dates, hand-fixed names and removed songs.
+unless a folder named "Albums", "EPs" or "Singles" says otherwise. A `vanity-library.json` (the old
+cloud library.json) in the folder keeps the old dates, hand-fixed names and removed songs.
 
-The Mac must be on, online and running Vanity Player for others to listen. Downloads keep playing
+The Mac must be on and online for others to listen. Downloads keep playing
 offline.
 
 The account server's URL and access key are built into the apps from `cloud.serverUrl` and
-`cloud.appKey` in `gradle.properties`; the music server checks the same key. That key is public
+`cloud.appKey` in `gradle.properties`; Vanity Music Server is built with the same key and checks it. That key is public
 (it's in this repository and in every copy of the app). To change it:
 `npx wrangler secret put APP_KEY`, update `gradle.properties`, and publish a release.
 
@@ -78,7 +86,8 @@ salted PBKDF2 hashes and sessions as hashed tokens.
 ```
 shared/       Common code: data layer, Room, ViewModels, the whole Compose UI, updater logic
 app/          Android app: Media3 playback service, streaming, background downloads, equalizer, APK updates
-desktopApp/   Windows/macOS app: FFmpeg audio engine, the music server, media keys, Discord, updates
+desktopApp/   Windows/macOS app: FFmpeg audio engine, media keys, Discord, updates
+musicserver/  Vanity Music Server: the background program on the owner's Mac that streams the music
 cloud/        Account server: Cloudflare Worker (TypeScript) for sign-in, friends, messages and settings
 updatecore/   Small JVM library for the downloads and Ed25519 signature checks (used by both apps)
 branding/     App icon sources (SVG) and exports (PNG, ICO)

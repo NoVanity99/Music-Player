@@ -9,7 +9,7 @@ streams from the owner's Mac (Settings → Music server in the Mac app), not fro
 | `GET /config` | The owner's settings (`config.json` in R2): `advancedTransitions`, `admins`, `musicServer` |
 | `GET /avatar/:id` | A profile picture (no key needed) |
 | `/auth/*`, `/me/*`, `/users/*` | Accounts (see `src/accounts.ts`) |
-| `PUT /me/music-server` | Admins only: saves the Mac's address as `musicServer` (`{"url"}`, or `{"port"}` for the caller's own IP) |
+| `POST /music-server/announce` | Vanity Music Server reporting its addresses (signed; the first server claims the place) |
 
 Every request except `/avatar` needs the access key in the `X-App-Key` header (the Worker secret
 `APP_KEY`). The R2 bucket `vanity-music` holds only `config.json` and `avatars/`.
@@ -38,7 +38,7 @@ npx wrangler secret put DATABASE_URL    # Neon Postgres connection string; table
 }
 ```
 
-`musicServer` is set by the Mac app itself while an admin shares their music.
+`musicServer`, `musicServerLan` and `musicServerKey` are written by Vanity Music Server on the owner's Mac. To move the music to another computer, delete `musicServerKey`.
 
 ## Developing and testing locally
 

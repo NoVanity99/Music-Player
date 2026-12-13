@@ -4,6 +4,7 @@
  * owner's Mac (the Vanity Player app's music server), whose address is `musicServer` in config.json.
  *
  *   GET /config       owner settings (config.json): advanced transitions, admins, musicServer
+ *   POST /music-server/announce   the owner's Mac saying where the music is (signed, see below)
  *   GET /avatar/:id   a profile picture, without the key
  *   /auth/*, /me/*, /users/*   accounts (see accounts.ts)
  *
@@ -60,6 +61,7 @@ export default {
       console.error("accounts", e);
       return json({ error: "server_error", message: "The account service had a problem. Try again." }, 500);
     }
+    if (path === "/music-server/announce" && request.method === "POST") return announce(request, env);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return json({ error: "method_not_allowed" }, 405, { Allow: "GET, HEAD, OPTIONS" });
     }
@@ -99,3 +101,70 @@ async function config(env: Env): Promise<Response> {
   if (!object) return json({});
   return new Response(object.body, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, no-cache", ...CORS } });
 }
+
+/**
+ * Vanity Music Server on the owner's Mac reports where it can be reached: its internet address
+ * (`url`, or this request's own address with `port`) and its home-network address (`lan`), every
+ * few minutes. Each report is signed with the server's Ed25519 key. The first server to report
+ * claims the place (its key is kept as `musicServerKey`); after that only reports signed with that
+ * key are accepted. To move the music to another computer, delete `musicServerKey` from config.json.
+ */
+async function announce(request: Request, env: Env): Promise<Response> {
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "bad_request" }, 400);
+  }
+  const ts = Number(body?.ts);
+  const port = Number.isInteger(body?.port) && body.port >= 1 && body.port <= 65535 ? body.port : null;
+  const given = typeof body?.url === "string" ? body.url : "";
+  const lan = typeof body?.lan === "string" ? body.lan : "";
+  const key = typeof body?.key === "string" ? body.key : "";
+  const sig = typeof body?.sig === "string" ? body.sig : "";
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 10 * 60_000) return json({ error: "bad_request", message: "The computer's clock is off." }, 400);
+  if (!key || !sig || port === null) return json({ error: "bad_request" }, 400);
+
+  const message = new TextEncoder().encode(`${given}|${port}|${lan}|${Math.trunc(ts)}`);
+  let valid = false;
+  try {
+    const raw = Uint8Array.from(atob(key), (c) => c.charCodeAt(0));
+    const signature = Uint8Array.from(atob(sig), (c) => c.charCodeAt(0));
+    const publicKey = await crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+    valid = await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature, message);
+  } catch {
+    valid = false;
+  }
+  if (!valid) return json({ error: "unauthorized", message: "Bad signature." }, 401);
+
+  const object = await env.MUSIC.get("config.json");
+  let settings: Record<string, unknown> = {};
+  try {
+    settings = object ? await object.json() : {};
+  } catch {
+    return json({ error: "server_error", message: "config.json couldn't be read." }, 500);
+  }
+  if (settings.musicServerKey && settings.musicServerKey !== key) {
+    return json({ error: "forbidden", message: "Another computer is the music server. Remove musicServerKey from config.json to move it here." }, 403);
+  }
+
+  const httpUrl = /^http:\/\/(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\]):\d{1,5}$/i;
+  let url = given;
+  if (!url) {
+    const ip = request.headers.get("CF-Connecting-IP") ?? "";
+    url = ip ? `http://${ip.includes(":") ? `[${ip}]` : ip}:${port}` : "";
+  }
+  if (!httpUrl.test(url)) return json({ error: "bad_request", message: "That isn't an address." }, 400);
+  const home = httpUrl.test(lan) && /^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(lan) ? lan : "";
+
+  const changed = settings.musicServer !== url || (settings.musicServerLan ?? "") !== home || settings.musicServerKey !== key;
+  if (changed) {
+    settings.musicServer = url;
+    if (home) settings.musicServerLan = home;
+    else delete settings.musicServerLan;
+    settings.musicServerKey = key;
+    await env.MUSIC.put("config.json", JSON.stringify(settings, null, 2), { httpMetadata: { contentType: "application/json" } });
+  }
+  return json({ ok: true, musicServer: url, musicServerLan: home });
+}
+

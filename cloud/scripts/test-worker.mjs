@@ -29,8 +29,8 @@ for (const gone of ["/library", "/library/version", "/stream/0123456789abcdef012
 }
 r = await fetch(BASE + "/config", { method: "POST", headers: auth });
 check("POST /config -> 405", r.status === 405);
-r = await fetch(BASE + "/me/music-server", { method: "PUT", headers: { ...auth, "Content-Type": "application/json" }, body: "{}" });
-check("music server without sign-in -> 401", r.status === 401, `status ${r.status}`);
+r = await fetch(BASE + "/music-server/announce", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ port: 8787, ts: Date.now(), key: "eSmOYXK9Z8+wkaz8zgrFWE9P+O/GAqxK+/1p/f5Rxok=", sig: "AAAA" }) });
+check("unsigned music server report -> 401", r.status === 401, `status ${r.status}`);
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
 process.exit(failures ? 1 : 0);

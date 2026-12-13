@@ -72,9 +72,6 @@ interface PlatformUi {
     /** Switches to the compact always-on-top player window, where there is one (desktop). */
     val openMiniPlayer: (() -> Unit)? get() = null
 
-    /** Sharing a music folder with every device (the Mac app); null where it isn't offered. */
-    val musicHost: MusicHost? get() = null
-
     /** What Discord Rich Presence is doing right now, for Settings; null where it isn't supported. */
     val discordStatus: kotlinx.coroutines.flow.StateFlow<String>? get() = null
 
@@ -121,33 +118,3 @@ data class EqBand(val centerHz: Int, val minLevel: Int, val maxLevel: Int)
 @Immutable
 data class EqualizerInfo(val bands: List<EqBand>, val presets: List<String>)
 
-/**
- * This computer serving a folder of music to every Vanity Player: the songs, covers and library
- * list the apps used to get from the cloud. Runs while the app is open.
- */
-interface MusicHost {
-    data class State(
-        val sharing: Boolean = false,
-        val folder: String = "",
-        val port: Int = 8787,
-        /** An address typed by the owner (blank: found automatically). */
-        val publicUrl: String = "",
-        /** The address everyone's apps stream from right now. */
-        val address: String = "",
-        /** How the internet reaches this computer: the router port, or what to do when it can't. */
-        val reach: String = "",
-        val songs: Int = 0,
-        val scanning: Boolean = false,
-        /** What's happening, in a few words. */
-        val status: String = "",
-        val error: String? = null,
-    )
-
-    val state: kotlinx.coroutines.flow.StateFlow<State>
-    fun setFolder(path: String)
-    fun setSharing(on: Boolean)
-    fun setPort(port: Int)
-    /** Saves an address typed by the owner (blank to find it automatically) and tells everyone's apps. */
-    fun setPublicUrl(url: String)
-    fun rescan()
-}

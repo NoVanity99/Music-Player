@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stop a running copy before it's replaced.
+USER_NAME=$(stat -f%Su /dev/console)
+if [ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ]; then
+  launchctl bootout "gui/$(id -u "$USER_NAME")" /Library/LaunchAgents/com.novanity.vanitymusicserver.plist 2>/dev/null || true
+fi
+exit 0

@@ -1,4 +1,4 @@
-package com.novanity.musicplayer.desktop.server
+package com.novanity.musicserver
 
 import org.bytedeco.ffmpeg.avformat.AVFormatContext
 import org.bytedeco.ffmpeg.avutil.AVDictionary

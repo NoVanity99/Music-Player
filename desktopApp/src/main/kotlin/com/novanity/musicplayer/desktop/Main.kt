@@ -104,29 +104,6 @@ class DesktopApp {
     val player = PlayerViewModel(FfmpegPlayerController(graph, scope) { message -> library.notify(message) }.let { graph.social?.wrap(it) ?: it }, graph.settings)
     val rootUi = RootUiState()
 
-    /** Sharing a music folder with every device (Settings → Music server, for admins). */
-    val musicHost = com.novanity.musicplayer.desktop.server.DesktopMusicHost(
-        scope = scope,
-        key = System.getProperty("cloud.appKey").orEmpty(),
-        publish = { url, port ->
-            val account = graph.account
-            val body = kotlinx.serialization.json.buildJsonObject {
-                if (url != null) put("url", kotlinx.serialization.json.JsonPrimitive(url)) else put("port", kotlinx.serialization.json.JsonPrimitive(port))
-            }.toString()
-            val response = account?.call("PUT", "/me/music-server", body)
-            val reply = response?.let { r -> runCatching { kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject }.getOrNull() }
-            fun field(name: String) = (reply?.get(name) as? kotlinx.serialization.json.JsonPrimitive)?.content
-            when {
-                response == null -> Result.failure(Exception("Sign in with an admin account to share your music."))
-                response.status in 200..299 -> {
-                    graph.cloud.checkForChanges()
-                    Result.success(field("musicServer") ?: url.orEmpty())
-                }
-                else -> Result.failure(Exception(field("message") ?: "Couldn't save the address (HTTP ${response.status})."))
-            }
-        },
-        useLocal = { local -> graph.cloud.localMusicServer.value = local },
-    )
     private val artwork = DesktopArtworkProvider { coverId -> graph.cloud.coverFile(coverId) }
 
     /** The mini player is open (the main window is hidden meanwhile). */
@@ -299,7 +276,7 @@ fun main() {
             // Compose gives its AWT component input-method requests only while a text field is focused.
             app.isTyping = { runCatching { window.mostRecentFocusOwner?.inputMethodRequests != null }.getOrDefault(false) }
             val frame = remember { WindowFrame(window) }
-            val platform = remember { DesktopPlatformUi(window, app.presence?.status, openMiniPlayer = { app.miniPlayer = true }, musicHost = app.musicHost) }
+            val platform = remember { DesktopPlatformUi(window, app.presence?.status, openMiniPlayer = { app.miniPlayer = true }) }
             val themeMode by app.graph.settings.themeMode.collectAsStateWithLifecycle()
             val dark = when (themeMode) {
                 ThemeMode.DARK -> true

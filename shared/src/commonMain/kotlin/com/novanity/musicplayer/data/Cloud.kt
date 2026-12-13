@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -60,8 +62,10 @@ data class CloudAlbumRef(val artist: String = "", val album: String = "")
 @Serializable
 data class CloudOwnerConfig(
     val advancedTransitions: List<CloudAlbumRef> = emptyList(),
-    /** The public address of the owner's music server (the Vanity Player Mac app sharing a folder). */
+    /** The internet address of the owner's music server (Vanity Music Server on their Mac). */
     val musicServer: String = "",
+    /** Its address on the owner's home network, for devices at home. */
+    val musicServerLan: String = "",
 )
 
 @Serializable
@@ -172,18 +176,47 @@ class CloudRepository(
     val ownerConfig: StateFlow<CloudOwnerConfig> = _ownerConfig.asStateFlow()
 
     /**
-     * Set while this computer is the music server itself, so it plays from its own folder over
-     * localhost instead of going out through the internet and back.
+     * The music server's address this device reached last: the same computer, the home network
+     * or the internet (see [pickMusicServer]). Null: the internet address.
      */
-    val localMusicServer = MutableStateFlow<String?>(null)
+    private val reachedAt = MutableStateFlow<String?>(null)
 
-    private fun musicFor(config: CloudConfig, owner: CloudOwnerConfig, local: String?): CloudConfig =
-        CloudConfig(local?.takeIf { it.isNotBlank() } ?: normalizeUrl(owner.musicServer), config.key)
+    private fun musicFor(config: CloudConfig, owner: CloudOwnerConfig, reached: String?): CloudConfig =
+        CloudConfig(reached?.takeIf { it.isNotBlank() } ?: normalizeUrl(owner.musicServer), config.key)
 
     /** Where the music comes from (blank address while the owner hasn't set up a music server). */
-    val musicConfig: CloudConfig get() = musicFor(_config.value, _ownerConfig.value, localMusicServer.value)
+    val musicConfig: CloudConfig get() = musicFor(_config.value, _ownerConfig.value, reachedAt.value)
 
-    private val musicFlow = combine(_config, _ownerConfig, localMusicServer, ::musicFor)
+    private val musicFlow = combine(_config, _ownerConfig, reachedAt, ::musicFor)
+
+    /**
+     * Chooses the closest way to the music server: on the Mac itself, then over the home network,
+     * then over the internet (which home routers often can't loop back to from inside).
+     */
+    private suspend fun pickMusicServer(config: CloudConfig) {
+        val public = normalizeUrl(_ownerConfig.value.musicServer)
+        if (public.isBlank()) {
+            reachedAt.value = null
+            return
+        }
+        val port = Regex("^https?://[^/]+:(\\d+)$").find(public)?.groupValues?.get(1)
+        val nearer = listOfNotNull(
+            port?.let { "http://127.0.0.1:$it" },
+            normalizeUrl(_ownerConfig.value.musicServerLan).takeIf { it.isNotBlank() },
+        ).distinct().filter { it != public }
+        for (candidate in nearer) {
+            // Run apart, so an address that never answers (the home network, away from home) can't hold us up.
+            val probe = scope.async(Dispatchers.Default) {
+                runCatching { httpGet("$candidate/library/version", mapOf(KEY_HEADER to config.key)).status == 200 }.getOrDefault(false)
+            }
+            val ok = withTimeoutOrNull(NEAR_TIMEOUT_MS) { probe.await() } ?: false.also { probe.cancel() }
+            if (ok) {
+                reachedAt.value = candidate
+                return
+            }
+        }
+        reachedAt.value = null
+    }
 
     /** True when the owner marked this song's album for advanced transitions. */
     fun hasAdvancedTransitions(song: Song): Boolean = hasAdvancedTransitions(song.album, song.artist)
@@ -254,10 +287,6 @@ class CloudRepository(
     private val refreshMutex = Mutex()
 
     init {
-        scope.launch {
-            var lastLocal = localMusicServer.value
-            localMusicServer.collect { if (it != lastLocal) { lastLocal = it; refresh() } }
-        }
         scope.launch {
             refresh()
             // Every minute: come back by itself when the connection does, and pick up songs
@@ -336,14 +365,15 @@ class CloudRepository(
         val config = _config.value
         if (!config.isSet) return
         // The owner's settings, including where the music server is, come from the account server.
-        val musicBefore = musicConfig
+        val ownerBefore = _ownerConfig.value
         loadOwnerConfig(config)
-        val music = musicConfig
-        if (music != musicBefore) {
+        val ownerNow = _ownerConfig.value
+        if (ownerNow.musicServer != ownerBefore.musicServer || ownerNow.musicServerLan != ownerBefore.musicServerLan) {
             seenVersion = null
             refresh()
             return
         }
+        val music = musicConfig
         if (!music.isSet) return
         val version = try {
             val response = httpGet("${music.serverUrl}/library/version", mapOf(KEY_HEADER to music.key))
@@ -352,6 +382,8 @@ class CloudRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Left home (or the Mac's network changed): find the music server another way.
+            if (reachedAt.value != null) refresh()
             return
         }
         if (version == seenVersion) return
@@ -368,6 +400,7 @@ class CloudRepository(
         }
         if (_status.value !is CloudStatus.Online) _status.value = CloudStatus.Loading
         loadOwnerConfig(config)
+        pickMusicServer(config)
         val music = musicConfig
         val result = if (!music.isSet) {
             CloudStatus.Offline("The music server isn't set up yet. Showing downloaded songs only.")
@@ -498,6 +531,8 @@ class CloudRepository(
         private const val KEY_OWNER_CONFIG = "owner_config"
         private const val KEY_CONNECTED = "connected"
         private const val POLL_MS = 60_000L
+        /** How long the music server on this computer or the home network gets to answer. */
+        private const val NEAR_TIMEOUT_MS = 1_500L
 
         /** Cloud songs get negative ids, so they can never collide with a local song's id. */
         fun songIdFor(cloudId: String): Long =

@@ -48,6 +48,8 @@ dependencies {
     implementation(libs.jnativehook)
 
     testImplementation(kotlin("test-junit"))
+    // The music server, to stream from a real one in tests.
+    testImplementation(project(":musicserver"))
     testImplementation("org.jetbrains.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
 }
 

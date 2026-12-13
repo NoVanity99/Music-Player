@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start Vanity Music Server now for whoever is logged in; launchd starts it at every login after this.
+PLIST=/Library/LaunchAgents/com.novanity.vanitymusicserver.plist
+xattr -dr com.apple.quarantine "/Applications/Vanity Music Server.app" 2>/dev/null || true
+USER_NAME=$(stat -f%Su /dev/console)
+[ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ] || exit 0
+USER_ID=$(id -u "$USER_NAME")
+launchctl bootout "gui/$USER_ID" "$PLIST" 2>/dev/null || true
+launchctl bootstrap "gui/$USER_ID" "$PLIST" 2>/dev/null || launchctl asuser "$USER_ID" launchctl load -w "$PLIST" || true
+exit 0

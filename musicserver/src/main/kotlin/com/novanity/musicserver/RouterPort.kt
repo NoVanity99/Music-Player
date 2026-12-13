@@ -1,4 +1,4 @@
-package com.novanity.musicplayer.desktop.server
+package com.novanity.musicserver
 
 import java.net.DatagramPacket
 import java.net.DatagramSocket

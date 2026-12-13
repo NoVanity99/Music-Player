@@ -38,7 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -61,8 +60,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -166,13 +163,6 @@ fun SettingsScreen(actions: SongActions, contentPadding: PaddingValues) {
                     }
                 }
             }
-        }
-
-        // ---- Music server (the owner's Mac shares its music folder) ----
-        val host = platform.musicHost
-        if (host != null && isAdmin) {
-            item { GroupLabel("Music server") }
-            item { SettingsCard("Music server") { MusicServerSettings(host) } }
         }
 
         // ---- Playback ----
@@ -417,7 +407,6 @@ private val LocalOpenGroups = androidx.compose.runtime.compositionLocalOf<androi
 private val GroupInfo: Map<String, Pair<ImageVector, String>> = mapOf(
     "Account" to (Icons.Rounded.Person to "Your sign-in"),
     "Music library" to (Icons.Rounded.Sync to "Library status and downloads"),
-    "Music server" to (Icons.Rounded.Dns to "Share a folder of music with every device"),
     "Playback" to (Icons.Rounded.GraphicEq to "Crossfade, transitions, autoplay, speed and equalizer"),
     "Appearance" to (Icons.Rounded.Palette to "Theme, colours and the visualizer"),
     "Updates" to (Icons.Rounded.Sync to "Version and automatic updates"),
@@ -700,87 +689,3 @@ private fun CustomizeSettings(vm: com.novanity.musicplayer.ui.LibraryViewModel, 
     }
 }
 
-/** Share a folder on this computer with every Vanity Player, and tell the apps where to find it. */
-@Composable
-private fun MusicServerSettings(host: com.novanity.musicplayer.platform.MusicHost) {
-    val state by host.state.collectAsStateWithLifecycle()
-    val pickFolder = LocalPlatform.current.rememberSystemFolderPicker { host.setFolder(it) }
-    var url by remember(state.publicUrl) { mutableStateOf(state.publicUrl) }
-    var port by remember(state.port) { mutableStateOf(state.port.toString()) }
-    Column(Modifier.padding(16.dp)) {
-        Text(
-            "Stream the music in a folder on this computer to every device. Keep this app open and the computer online while you share.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Share my music", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    state.error ?: state.status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (state.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (state.scanning) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-            Switch(checked = state.sharing, onCheckedChange = host::setSharing)
-        }
-        Spacer(Modifier.height(8.dp))
-        SettingRow(
-            Icons.Rounded.Folder,
-            "Music folder",
-            state.folder.ifBlank { "Not chosen yet" },
-            onClick = pickFolder,
-            trailing = { TextButton(onClick = pickFolder) { Text(if (state.folder.isBlank()) "Choose" else "Change") } },
-        )
-        if (state.sharing) {
-            SettingRow(Icons.Rounded.Sync, "Look for new music now", "New songs in the folder are also found by themselves every minute", onClick = host::rescan)
-        }
-        if (state.sharing) {
-            SettingRow(
-                Icons.Rounded.Public,
-                "Address everyone streams from",
-                buildString {
-                    append(state.address.ifBlank { "Finding it..." })
-                    if (state.reach.isNotBlank()) append("\n").append(state.reach)
-                },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        androidx.compose.material3.OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = { Text("Address (optional)") },
-            placeholder = { Text("Automatic") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            "Leave this empty: the app opens port ${state.port} on your router and finds your home's internet address by itself. " +
-                "If the router won't open it, forward port ${state.port} to this computer in the router's settings. Only fill this in if you use your own domain.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            androidx.compose.material3.OutlinedTextField(
-                value = port,
-                onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                label = { Text("Port") },
-                singleLine = true,
-                modifier = Modifier.width(120.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            val changed = url.trim().trimEnd('/') != state.publicUrl || port != state.port.toString()
-            androidx.compose.material3.Button(
-                onClick = {
-                    port.toIntOrNull()?.takeIf { it != state.port }?.let(host::setPort)
-                    host.setPublicUrl(url)
-                },
-                enabled = changed,
-            ) { Text("Save") }
-        }
-    }
-}

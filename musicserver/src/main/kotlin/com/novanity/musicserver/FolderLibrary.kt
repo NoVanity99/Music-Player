@@ -1,4 +1,4 @@
-package com.novanity.musicplayer.desktop.server
+package com.novanity.musicserver
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

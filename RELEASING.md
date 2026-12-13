@@ -45,6 +45,7 @@ The `Release` workflow (`.github/workflows/release.yml`) does all of this for yo
    | `VanityPlayer-Installer.apk` | The same for Android |
    | `VanityPlayer-1.4.0.msi` | Windows installer that desktop updates install silently |
    | `VanityPlayer-1.4.0-macOS-AppleSilicon.dmg` / `-macOS-Intel.dmg` | Mac disk images (drag to Applications); Mac updates install these |
+   | `VanityMusicServer-1.4.0-macOS-AppleSilicon.pkg` / `-macOS-Intel.pkg` | Vanity Music Server for the owner's Mac (streams the music folder); install once, re-install to update |
    | `latest.json` | Update manifest (version, notes, URLs, SHA-256, sizes) |
    | `latest.json.sig` | Ed25519 signature of `latest.json` (base64) |
    | `SHA256SUMS.txt` | Checksums of everything, for manual checks |

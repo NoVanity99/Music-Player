@@ -131,6 +131,26 @@ jobs:
           cp -R "$app" stage/
           ln -s /Applications stage/Applications
           hdiutil create -volname "Vanity Player" -srcfolder stage -ov -format UDZO "out/VanityPlayer-$v-macOS-${{ matrix.name }}.dmg"
+      - name: Build Vanity Music Server
+        run: ./gradlew :musicserver:installDist --stacktrace
+      - name: Make the music server installer
+        run: |
+          v=${{ needs.prepare.outputs.version }}
+          # A background program (no window) started at login by launchd; see packaging/macos-musicserver.
+          jpackage --type app-image --name "Vanity Music Server" --app-version "$v" \
+            --input musicserver/build/install/musicserver/lib --main-jar musicserver.jar \
+            --main-class com.novanity.musicserver.MainKt \
+            --java-options -Djava.awt.headless=true --java-options -Xmx512m \
+            --add-modules java.base,java.desktop,java.net.http,java.logging,java.xml,jdk.crypto.ec,jdk.unsupported \
+            --mac-package-identifier com.novanity.vanitymusicserver \
+            --icon branding/icon.icns --dest msapp
+          codesign --force --deep --sign - "msapp/Vanity Music Server.app"
+          mkdir -p msroot/Applications msroot/Library/LaunchAgents
+          cp -R "msapp/Vanity Music Server.app" msroot/Applications/
+          cp packaging/macos-musicserver/com.novanity.vanitymusicserver.plist msroot/Library/LaunchAgents/
+          pkgbuild --root msroot --scripts packaging/macos-musicserver/scripts \
+            --identifier com.novanity.vanitymusicserver --version "$v" --install-location / \
+            "out/VanityMusicServer-$v-macOS-${{ matrix.name }}.pkg"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.name }}
@@ -155,7 +175,7 @@ jobs:
           if [ -z "$UPDATE_SIGNING_KEY" ]; then
             # No manifest: installed apps simply won't see this release as an update.
             echo "::warning::UPDATE_SIGNING_KEY is not set; publishing without latest.json (no in-app update)"
-            sha256sum VanityPlayer-* > SHA256SUMS.txt
+            sha256sum VanityPlayer-* VanityMusicServer-* > SHA256SUMS.txt
             exit 0
           fi
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
@@ -190,7 +210,7 @@ jobs:
           rm ../signing.pem
           base64 -w0 sig.bin > latest.json.sig && rm sig.bin
           [ -s latest.json.sig ]
-          sha256sum VanityPlayer-* latest.json > SHA256SUMS.txt
+          sha256sum VanityPlayer-* VanityMusicServer-* latest.json > SHA256SUMS.txt
           cat latest.json
       - name: Publish GitHub Release
         env:

@@ -582,37 +582,6 @@ export async function accounts(request: Request, env: AccountsEnv, path: string,
     return json({ ok: true });
   }
 
-  // Where the music streams from: an admin's Mac running the Vanity Player music server tells
-  // everyone's apps its public address (musicServer in config.json): {"url": "..."} as given, or
-  // {"port": n} for this request's own address. An empty url clears it.
-  if (path === "/me/music-server" && method === "PUT") {
-    if (!admins.has(String(session[0].display_name).toLowerCase())) return json({ error: "forbidden", message: "Only an admin can host the music." }, 403);
-    const body = await readJson(request, 4096);
-    let url = typeof body?.url === "string" ? body.url.trim().replace(/\/+$/, "") : "";
-    // {"port": 8787}: the Mac's own internet address (as this request came from it) and that port.
-    // Saves the owner from looking it up, and is repeated whenever the home address changes.
-    if (!url && Number.isInteger(body?.port) && body.port >= 1 && body.port <= 65535) {
-      const ip = request.headers.get("CF-Connecting-IP") ?? "";
-      if (!ip) return json({ error: "bad_request", message: "Couldn't tell this computer's internet address." }, 400);
-      url = `http://${ip.includes(":") ? `[${ip}]` : ip}:${body.port}`;
-    }
-    if (url && (!/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i.test(url) || url.length > 300)) {
-      return json({ error: "bad_request", message: "That isn't a web address (it should start with https://)." }, 400);
-    }
-    const object = await env.MUSIC.get("config.json");
-    let settings: Record<string, unknown> = {};
-    try {
-      settings = object ? await object.json() : {};
-    } catch {
-      return json({ error: "server_error", message: "config.json couldn't be read, so it wasn't changed." }, 500);
-    }
-    if ((settings.musicServer ?? "") === url) return json({ ok: true, musicServer: url });
-    if (url) settings.musicServer = url;
-    else delete settings.musicServer;
-    await env.MUSIC.put("config.json", JSON.stringify(settings, null, 2), { httpMetadata: { contentType: "application/json" } });
-    return json({ ok: true, musicServer: url });
-  }
-
   // A profile picture: a small JPEG or PNG the app has already cropped and shrunk.
   if (path === "/me/avatar" && method === "PUT") {
     const body = await readJson(request, 400 * 1024);

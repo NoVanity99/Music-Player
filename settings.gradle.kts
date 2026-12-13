@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MusicPlayer"
-include(":app", ":shared", ":desktopApp", ":updatecore", ":installer")
+include(":app", ":shared", ":desktopApp", ":updatecore", ":installer", ":musicserver")
