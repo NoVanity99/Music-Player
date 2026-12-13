@@ -67,6 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.novanity.musicplayer.data.Album
 import com.novanity.musicplayer.data.ArtistBio
+import com.novanity.musicplayer.data.ArtistLayout
+import com.novanity.musicplayer.ui.components.SongRow
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.rounded.LibraryMusic
+import com.novanity.musicplayer.ui.components.AlbumCard
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import com.novanity.musicplayer.data.Song
 import com.novanity.musicplayer.ui.Destination
 import com.novanity.musicplayer.ui.SongActions
@@ -107,12 +115,8 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
     val everything = remember(artist) { artist.songs + artist.appearsOn }
     // Only their own releases: albums where they are the album artist. An album they merely
     // feature on (or share a song credit on) stays on its owner's page. Newest on the left.
-    val albums = remember(artist, lib) {
-        everything.map { it.albumId }.distinct().mapNotNull { lib?.albumsById?.get(it) }
-            // A one-song release is the exception: it shows for everyone credited on it.
-            .filter { vm.ownsAlbum(artist.name, it) || it.songs.size == 1 }
-            .sortedWith(compareByDescending<Album> { it.sortYear() }.thenByDescending { it.dateAdded }.thenBy { it.title.lowercase() })
-    }
+    val albums = remember(artist, lib) { lib?.let { artistAlbums(artist, it, vm) }.orEmpty() }
+    val layout by vm.artistLayout.collectAsStateWithLifecycle()
     val biosOn by vm.artistBiosEnabled.collectAsStateWithLifecycle()
     // A bio that's already on the device is there from the first frame; a new one is looked up.
     val savedBio = remember(name, biosOn) { vm.cachedArtistBio(name) }
@@ -211,16 +215,17 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
         }
         item { Box(fade) { PlayAndAbout(everything, yourTop, rank, bio, actions, artist.name) } }
         if (albums.isNotEmpty()) {
+            // The newest few here; "Show all" opens every album on a page of its own.
+            val shown = albums.take(if (layout == ArtistLayout.DISCOGRAPHY) 2 else 6)
             item(key = "albums-header") {
-                Box(fade) { SectionHeader("Albums  \u2022  ${albums.size}") }
-            }
-            albums.forEachIndexed { i, album ->
-                item(key = "album-${album.id}") {
-                    // The year shows beside the first album of each year, like a timeline.
-                    val newYear = i == 0 || albums[i - 1].sortYear() != album.sortYear()
-                    Box(fade.animateItem()) { AlbumShelf(album, artist.name, latest = i == 0, showYear = newYear, last = i == albums.lastIndex, actions = actions) }
+                Box(fade) {
+                    AlbumsHeader(
+                        albums.size, layout, { vm.setArtistLayout(it) },
+                        onShowAll = if (shown.size < albums.size) ({ vm.open(Destination.ArtistAlbums(artist.name)) }) else null,
+                    )
                 }
             }
+            albumItems(shown, layout, artist.name, actions, fade)
         } else {
             // Someone who only appears on other artists' songs: say so instead of leaving a blank page.
             item(key = "no-releases") {
@@ -360,6 +365,241 @@ private fun About(bio: ArtistBio, modifier: Modifier, collapsedLines: Int) {
             color = muted.copy(alpha = 0.8f),
             modifier = Modifier.padding(top = 4.dp).clickable(enabled = open) { runCatching { uriHandler.openUri(bio.sourceUrl) } },
         )
+    }
+}
+
+/** An artist's own albums (and one-song releases they're credited on), newest first. */
+private fun artistAlbums(artist: com.novanity.musicplayer.data.Artist, lib: com.novanity.musicplayer.ui.GroupedLibrary, vm: com.novanity.musicplayer.ui.LibraryViewModel): List<Album> =
+    (artist.songs + artist.appearsOn).map { it.albumId }.distinct().mapNotNull { lib.albumsById[it] }
+        // A one-song release is the exception: it shows for everyone credited on it.
+        .filter { vm.ownsAlbum(artist.name, it) || it.songs.size == 1 }
+        .sortedWith(compareByDescending<Album> { it.sortYear() }.thenByDescending { it.dateAdded }.thenBy { it.title.lowercase() })
+
+/** The albums in the chosen layout, newest at the top. */
+private fun LazyListScope.albumItems(albums: List<Album>, layout: ArtistLayout, pageArtist: String, actions: SongActions, fade: Modifier) {
+    when (layout) {
+        ArtistLayout.DISCOGRAPHY -> albums.forEachIndexed { i, album ->
+            item(key = "album-${album.id}") {
+                Box(fade.animateItem()) { DiscographyHeader(album, pageArtist, latest = i == 0, actions = actions) }
+            }
+            album.songs.forEachIndexed { index, song ->
+                item(key = "album-${album.id}-${song.id}") {
+                    val likedIds by actions.library.likedIds.collectAsStateWithLifecycle()
+                    val liked = song.id in likedIds
+                    Box(fade.animateItem()) {
+                        SongRow(
+                            song = song,
+                            liked = liked,
+                            trackNumber = song.track.takeIf { it > 0 } ?: (index + 1),
+                            subtitle = song.artist,
+                            onClick = { actions.play(album.songs, index, album.title) },
+                            menu = actions.songMenu(song, liked),
+                        )
+                    }
+                }
+            }
+        }
+        ArtistLayout.LIST -> albums.forEachIndexed { i, album ->
+            item(key = "album-${album.id}") {
+                // The year shows beside the first album of each year, like a timeline.
+                val newYear = i == 0 || albums[i - 1].sortYear() != album.sortYear()
+                Box(fade.animateItem()) { AlbumShelf(album, pageArtist, latest = i == 0, showYear = newYear, last = i == albums.lastIndex, actions = actions) }
+            }
+        }
+        ArtistLayout.GRID -> item(key = "album-grid") {
+            Box(fade.animateItem()) { AlbumGrid(albums, actions) }
+        }
+        ArtistLayout.COMPACT -> albums.forEachIndexed { i, album ->
+            item(key = "album-${album.id}") {
+                Box(fade.animateItem()) { AlbumLine(album, pageArtist, latest = i == 0, actions = actions) }
+            }
+        }
+    }
+}
+
+/** Every album of an artist, newest at the top, in the layout chosen on their page. */
+@Composable
+internal fun ArtistAlbumsScreen(name: String, actions: SongActions, contentPadding: PaddingValues) {
+    val vm = actions.library
+    val lib by vm.grouped.collectAsStateWithLifecycle()
+    val artist = lib?.artistsByName?.get(name) ?: return Missing(contentPadding, lib == null, { vm.back() })
+    val albums = remember(artist, lib) { lib?.let { artistAlbums(artist, it, vm) }.orEmpty() }
+    val layout by vm.artistLayout.collectAsStateWithLifecycle()
+    val tint by rememberArtColor(albums.firstOrNull()?.songs?.first() ?: artist.songs.first(), MaterialTheme.colorScheme.surfaceContainerHigh)
+    CollectionScaffold(artist.name, tint, { vm.back() }, actions.collectionMenu(albums.flatMap { it.songs }), contentPadding) {
+        item(key = "albums-title") {
+            Column(Modifier.padding(start = 16.dp, top = 72.dp)) {
+                Text(artist.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item(key = "albums-header") {
+            AlbumsHeader(albums.size, layout, { vm.setArtistLayout(it) }, onShowAll = null, top = 4.dp)
+        }
+        albumItems(albums, layout, artist.name, actions, Modifier)
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** One album heading its tracks: cover, "Album • year • songs", name, and Play/Shuffle. */
+@Composable
+private fun DiscographyHeader(album: Album, pageArtist: String, latest: Boolean, actions: SongActions) {
+    val vm = actions.library
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 600.dp
+        val side = if (wide) 24.dp else 16.dp
+        val art = if (wide) 136.dp else 104.dp
+        Row(
+            Modifier.fillMaxWidth().padding(start = side, end = side, top = 22.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            AlbumArt(
+                album.songs.first(),
+                Modifier.size(art).shadow(8.dp, RoundedCornerShape(8.dp)).clickable { vm.open(Destination.AlbumDetail(album.id)) },
+                shape = RoundedCornerShape(8.dp),
+                large = true,
+            )
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    album.title,
+                    style = if (wide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { vm.open(Destination.AlbumDetail(album.id)) },
+                )
+                val whose = if (album.artist.equals(pageArtist, ignoreCase = true)) "" else " \u2022 ${album.artist}"
+                Text(
+                    (if (latest) "Latest \u2022 " else "") + "Album \u2022 ${album.sortYear()} \u2022 ${songCount(album.songs.size)}$whose",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledIconButton(onClick = { actions.play(album.songs, 0, album.title) }, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${album.title}")
+                    }
+                    IconButton(onClick = { actions.shuffle(album.songs, album.title) }, enabled = album.songs.size > 1) {
+                        Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle ${album.title}", tint = muted)
+                    }
+                    if (album.songs.any { it.source == com.novanity.musicplayer.data.SongSource.CLOUD }) {
+                        IconButton(onClick = { actions.downloadAll(album.songs) }) {
+                            Icon(androidx.compose.material.icons.Icons.Rounded.Download, contentDescription = "Download ${album.title}", tint = muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Albums • 5" with buttons to switch layouts and, when there's more, "Show all". */
+@Composable
+private fun AlbumsHeader(count: Int, layout: ArtistLayout, onLayout: (ArtistLayout) -> Unit, onShowAll: (() -> Unit)?, top: androidx.compose.ui.unit.Dp = 28.dp) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = top, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Albums  \u2022  $count", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        if (onShowAll != null) {
+            androidx.compose.material3.TextButton(onClick = onShowAll) {
+                Text("Show all", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ArtistLayout.entries.forEach { option ->
+                val on = option == layout
+                val icon = when (option) {
+                    ArtistLayout.DISCOGRAPHY -> Icons.Rounded.LibraryMusic
+                    ArtistLayout.LIST -> Icons.Rounded.ViewAgenda
+                    ArtistLayout.GRID -> Icons.Rounded.GridView
+                    ArtistLayout.COMPACT -> Icons.AutoMirrored.Rounded.ViewList
+                }
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))
+                        .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .clickable { onLayout(option) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = "${option.label} layout",
+                        tint = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Albums as a grid of covers, newest at the top left. As many columns as fit. */
+@Composable
+private fun AlbumGrid(albums: List<Album>, actions: SongActions) {
+    val vm = actions.library
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = if (maxWidth >= 600.dp) 32.dp else 16.dp
+        val gap = 16.dp
+        val columns = maxOf(2, ((maxWidth - side * 2 + gap) / (180.dp + gap)).toInt())
+        Column(Modifier.padding(horizontal = side, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
+            albums.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { album ->
+                        AlbumCard(
+                            album,
+                            onClick = { vm.open(Destination.AlbumDetail(album.id)) },
+                            modifier = Modifier.weight(1f),
+                            onPlay = { actions.play(album.songs, 0, album.title) },
+                            subtitle = "${album.sortYear()} \u2022 ${songCount(album.songs.size)}",
+                        )
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** One album as a slim row: small cover, name, year and length, and a Play button. */
+@Composable
+private fun AlbumLine(album: Album, pageArtist: String, latest: Boolean, actions: SongActions) {
+    val vm = actions.library
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = if (maxWidth >= 600.dp) 24.dp else 8.dp
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = side).clip(RoundedCornerShape(12.dp))
+                .clickable { vm.open(Destination.AlbumDetail(album.id)) }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArt(album.songs.first(), Modifier.size(56.dp), shape = RoundedCornerShape(8.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(album.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (latest) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("LATEST", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                val whose = if (album.artist.equals(pageArtist, ignoreCase = true)) "" else "${album.artist} \u2022 "
+                Text(
+                    "$whose${album.sortYear()} \u2022 ${songCount(album.songs.size)} \u2022 ${formatTotal(album.songs.sumOf { it.durationMs })}",
+                    style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = { actions.play(album.songs, 0, album.title) }) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${album.title}", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
     }
 }
 

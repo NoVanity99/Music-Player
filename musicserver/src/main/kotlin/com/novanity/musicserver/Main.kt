@@ -83,12 +83,14 @@ object Config {
 }
 
 class MusicHostService(private val config: Config.Values) {
+    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()
+    private val years = AlbumYears(File(config.dataDir, "album-years.json"), ::fetchText)
     private val library = FolderLibrary(
         indexFile = File(config.dataDir, "index.json"),
         coversDir = File(config.dataDir, "covers"),
         readTags = TagReader::read,
+        albumYear = years::yearOf,
     )
-    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()
     private val keys = Keys(File(config.dataDir, "server-key"))
 
     fun run() {
@@ -99,6 +101,9 @@ class MusicHostService(private val config: Config.Values) {
         var minute = 0
         while (true) {
             scan()
+            // Album years from the web, a few dozen albums a minute; share what's found right away.
+            val found = runCatching { years.lookUp(library.albumNames()) }.onFailure { log("Couldn't look up album years: ${it.message}") }.getOrDefault(false)
+            if (found) scan()
             if (minute % ANNOUNCE_EVERY_MIN == 0) runCatching { announce() }.onFailure { log("Couldn't tell the account server where we are: ${it.message}") }
             Thread.sleep(60_000)
             minute++
@@ -116,6 +121,17 @@ class MusicHostService(private val config: Config.Values) {
             }
         }
     }
+
+    /** A web page's text, or null when it can't be fetched. */
+    private fun fetchText(url: String): String? = runCatching {
+        val request = java.net.http.HttpRequest.newBuilder(java.net.URI(url))
+            .timeout(Duration.ofSeconds(20))
+            .header("User-Agent", "VanityMusicServer/${config.version} (https://github.com/NoVanity99/Music-Player)")
+            .header("Accept", "application/json")
+            .build()
+        val response = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
+        response.body().takeIf { response.statusCode() == 200 }
+    }.getOrNull()
 
     private var lastCount = -1
 

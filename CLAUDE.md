@@ -41,3 +41,12 @@ Track numbers are set by Vanity Music Server (`musicserver/.../FolderLibrary.kt`
 every scan. The first time an album turns up, its songs keep the order of their tags. After that, a
 song added to the album becomes track 1 and every song already there moves down one. An album is
 always numbered 1, 2, 3... with no number used twice. The order is saved in the server's index.
+
+Album years come from the web: Vanity Music Server (`musicserver/.../AlbumYears.kt`) looks every album
+up by artist and album name (MusicBrainz, then Deezer) and uses the year it finds for the whole
+album. Only when nothing is found does the album keep the year in its files' tags.
+
+Artist pages offer several album layouts (Discography, List, Grid, Compact). The default is
+Discography: each album as a header with its numbered tracks under it, newest first, with
+"Show all" opening every album on a page of its own.
+

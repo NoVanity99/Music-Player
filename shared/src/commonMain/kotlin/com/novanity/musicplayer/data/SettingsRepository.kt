@@ -169,6 +169,15 @@ class SettingsRepository(private val prefs: KeyValueStore) {
         prefs.putBoolean(KEY_AUTOPLAY, enabled)
     }
 
+    private val _artistLayout = MutableStateFlow(enumValueOr(prefs.getString(KEY_ARTIST_LAYOUT), ArtistLayout.DISCOGRAPHY))
+    /** How albums are laid out on artist pages. */
+    val artistLayout: StateFlow<ArtistLayout> = _artistLayout.asStateFlow()
+
+    fun setArtistLayout(layout: ArtistLayout) {
+        _artistLayout.value = layout
+        prefs.putString(KEY_ARTIST_LAYOUT, layout.name)
+    }
+
     /** What you searched for lately, newest first. */
     private val _recentSearches = MutableStateFlow(prefs.getString(KEY_RECENT_SEARCHES)?.split('\n')?.filter { it.isNotBlank() }.orEmpty())
     val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
@@ -291,6 +300,7 @@ class SettingsRepository(private val prefs: KeyValueStore) {
         const val KEY_SHARE_LISTENING = "share_listening"
         const val KEY_ARTIST_PICTURES = "artist_pictures"
         const val KEY_AUTOPLAY = "autoplay"
+        const val KEY_ARTIST_LAYOUT = "artist_layout"
         const val KEY_RECENT_SEARCHES = "recent_searches"
         const val KEY_HIDDEN_MODULES = "hidden_modules"
         const val KEY_START_TAB = "start_tab"
@@ -323,3 +333,9 @@ object Modules {
     const val CARD_CENTER = "card.center"
     const val CARD_HOVER = "card.hover"
 }
+
+/**
+ * How an artist's albums are laid out: each album with its tracks under it (the default), big cards,
+ * a grid of covers, or slim rows.
+ */
+enum class ArtistLayout(val label: String) { DISCOGRAPHY("Discography"), LIST("List"), GRID("Grid"), COMPACT("Compact") }

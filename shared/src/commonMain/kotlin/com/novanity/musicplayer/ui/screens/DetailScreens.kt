@@ -113,6 +113,7 @@ fun DetailScreen(destination: Destination, actions: SongActions, contentPadding:
     when (destination) {
         is Destination.AlbumDetail -> AlbumScreen(destination.albumId, actions, contentPadding)
         is Destination.ArtistDetail -> ArtistScreen(destination.name, actions, contentPadding)
+        is Destination.ArtistAlbums -> ArtistAlbumsScreen(destination.name, actions, contentPadding)
         is Destination.PlaylistDetail -> PlaylistScreen(destination.playlistId, actions, contentPadding)
         is Destination.FolderDetail -> FolderScreen(destination.path, actions, contentPadding)
         Destination.LikedSongs -> LikedScreen(actions, contentPadding)

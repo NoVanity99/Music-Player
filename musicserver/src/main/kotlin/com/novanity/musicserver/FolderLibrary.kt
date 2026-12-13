@@ -55,6 +55,9 @@ data class FileTags(
  * one. Every album is numbered 1, 2, 3... with no number used twice. The order is kept in the
  * index, so it survives restarts.
  *
+ * Years: an album's year found on the web ([AlbumYears]) is used for all its songs; otherwise each
+ * song keeps the year in its tags.
+ *
  * A `vanity-library.json` (or `.vanity-library.json`) in the folder (the old cloud library.json) keeps the old "added" dates,
  * names fixed by hand and songs taken out on purpose.
  */
@@ -63,6 +66,8 @@ class FolderLibrary(
     private val coversDir: File,
     private val readTags: (File) -> FileTags,
     private val now: () -> Long = System::currentTimeMillis,
+    /** The album's year found on the web (by artist and album name), which wins over the tags. */
+    private val albumYear: (artist: String, album: String) -> Int? = { _, _ -> null },
 ) {
     @Serializable
     private data class Cached(val stamp: String, val song: LibrarySong)
@@ -93,6 +98,9 @@ class FolderLibrary(
     private var files: Map<String, File> = emptyMap()
 
     fun fileFor(id: String): File? = files[id]
+
+    /** Each album's artist and name, as looked up on the web. */
+    fun albumNames(): List<Pair<String, String>> = songs.groupBy(::albumKey).values.map(::lookupName)
     fun coverFile(id: String): File? = File(coversDir, "$id.jpg").takeIf { ID.matches(id) && it.isFile }
 
     /** Reads the folder (blocking). [onProgress] gets (done, total) while new files are read. */
@@ -140,7 +148,12 @@ class FolderLibrary(
             if (before != now.song.id) renamed[before] = now.song.id
         }
         val (numbered, albumOrder) = number(unique.map { it.first }, index.albums, renamed)
-        val filed = numbered
+        val dated = numbered.groupBy(::albumKey).values.flatMap { group ->
+            val (artist, album) = lookupName(group)
+            val year = albumYear(artist, album)
+            if (year != null && year > 0) group.map { it.copy(year = year) } else group
+        }
+        val filed = dated
             .sortedWith(compareBy<LibrarySong>({ (it.albumArtist.ifBlank { it.artist }).lowercase() }, { it.album.lowercase() }, { it.track }, { it.title.lowercase() }))
         index = Index(fresh, added, albumOrder)
         runCatching {
@@ -214,6 +227,13 @@ class FolderLibrary(
         val ID = Regex("^[a-f0-9]{16,64}$")
 
         private fun stampOf(f: File) = "${f.length()}:${f.lastModified()}"
+
+        /** The artist and name to look an album up by: its album artist, else its most common artist. */
+        fun lookupName(group: List<LibrarySong>): Pair<String, String> {
+            val artist = group.firstOrNull { it.albumArtist.isNotBlank() }?.albumArtist
+                ?: group.groupingBy { it.artist }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
+            return artist to group.first().album
+        }
 
         /** One album, the way the app groups it: by album artist, else by folder, else by artist. */
         fun albumKey(s: LibrarySong): String =
