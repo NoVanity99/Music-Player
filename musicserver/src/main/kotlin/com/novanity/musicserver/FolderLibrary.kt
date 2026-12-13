@@ -55,8 +55,8 @@ data class FileTags(
  * one. Every album is numbered 1, 2, 3... with no number used twice. The order is kept in the
  * index, so it survives restarts.
  *
- * Years: an album's year found on the web ([AlbumYears]) is used for all its songs; otherwise each
- * song keeps the year in its tags.
+ * Years: an album's year found on the web ([AlbumYears]) is used for all its songs; otherwise the
+ * oldest year in its songs' tags is.
  *
  * A `vanity-library.json` (or `.vanity-library.json`) in the folder (the old cloud library.json) keeps the old "added" dates,
  * names fixed by hand and songs taken out on purpose.
@@ -150,8 +150,9 @@ class FolderLibrary(
         val (numbered, albumOrder) = number(unique.map { it.first }, index.albums, renamed)
         val dated = numbered.groupBy(::albumKey).values.flatMap { group ->
             val (artist, album) = lookupName(group)
-            val year = albumYear(artist, album)
-            if (year != null && year > 0) group.map { it.copy(year = year) } else group
+            // The year found on the web, else the oldest year in the songs' tags.
+            val year = albumYear(artist, album)?.takeIf { it > 0 } ?: group.map { it.year }.filter { it > 0 }.minOrNull()
+            if (year != null) group.map { it.copy(year = year) } else group
         }
         val filed = dated
             .sortedWith(compareBy<LibrarySong>({ (it.albumArtist.ifBlank { it.artist }).lowercase() }, { it.album.lowercase() }, { it.track }, { it.title.lowercase() }))

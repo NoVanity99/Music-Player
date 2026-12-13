@@ -44,7 +44,7 @@ always numbered 1, 2, 3... with no number used twice. The order is saved in the 
 
 Album years come from the web: Vanity Music Server (`musicserver/.../AlbumYears.kt`) looks every album
 up by artist and album name (MusicBrainz, then Deezer) and uses the year it finds for the whole
-album. Only when nothing is found does the album keep the year in its files' tags.
+album. When nothing is found, the album gets the oldest year among its songs' tags.
 
 Artist pages offer several album layouts (Discography, List, Grid, Compact). The default is
 Discography: each album as a header with its numbered tracks under it, newest first, with

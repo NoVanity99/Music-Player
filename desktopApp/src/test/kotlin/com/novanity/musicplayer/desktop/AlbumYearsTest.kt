@@ -78,6 +78,22 @@ class AlbumYearsTest {
     }
 
     @Test
+    fun withoutAWebYearTheOldestTagYearIsUsed() {
+        val root = Files.createTempDirectory("music").toFile()
+        val dir = File(root, "Band/Album").apply { mkdirs() }
+        writeTestTrack(File(dir, "1.wav"), 0.2, 300.0, "One", "Band", "Album", 1)
+        writeTestTrack(File(dir, "2.wav"), 0.2, 320.0, "Two", "Band", "Album", 2)
+        writeTestTrack(File(dir, "3.wav"), 0.2, 340.0, "Three", "Band", "Album", 3)
+        val tagYears = mapOf("One" to 2015, "Two" to 2009, "Three" to 0)
+        val data = Files.createTempDirectory("server").toFile()
+        val library = FolderLibrary(File(data, "index.json"), File(data, "covers"), readTags = { f ->
+            com.novanity.musicserver.TagReader.read(f).let { it.copy(year = tagYears.getValue(it.title)) }
+        })
+        library.scan(root)
+        assertEquals(setOf(2009), library.songs.map { it.year }.toSet())
+    }
+
+    @Test
     fun namesMatchLoosely() {
         assertTrue(AlbumYears.sameTitle("The Dark Side of the Moon", "Dark Side Of The Moon [2011 Remaster]"))
         assertTrue(AlbumYears.sameArtist("Drake", "Drake & Future"))

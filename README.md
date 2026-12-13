@@ -65,7 +65,7 @@ Songs are identified by the SHA-256 of their file, exactly as before, so likes, 
 downloads keep working. Every release is an album. The first time an album turns up, its songs
 keep the order of their tags; after that, a song added to it becomes track 1 and the rest move down
 one, with no track number used twice. Each album's year is looked up on the web (MusicBrainz, then
-Deezer) by artist and album name; the tags' year is used only when nothing is found. A `vanity-library.json` (the old
+Deezer) by artist and album name; when nothing is found, the oldest year in its songs' tags is used. A `vanity-library.json` (the old
 cloud library.json) in the folder keeps the old dates, hand-fixed names and removed songs.
 
 The Mac must be on and online for others to listen. Downloads keep playing
