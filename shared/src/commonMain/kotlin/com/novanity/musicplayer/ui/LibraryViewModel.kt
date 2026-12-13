@@ -116,8 +116,6 @@ enum class LibraryFilter(val label: String) {
 sealed interface Destination {
     data class AlbumDetail(val albumId: Long) : Destination
     data class ArtistDetail(val name: String) : Destination
-    /** All of an artist's albums, opened with "Show all" on their page. */
-    data class ArtistAlbums(val name: String) : Destination
     data class FolderDetail(val path: String) : Destination
     data class PlaylistDetail(val playlistId: Long) : Destination
     data object RecentlyPlayed : Destination

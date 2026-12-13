@@ -215,17 +215,11 @@ internal fun ArtistScreen(name: String, actions: SongActions, contentPadding: Pa
         }
         item { Box(fade) { PlayAndAbout(everything, yourTop, rank, bio, actions, artist.name) } }
         if (albums.isNotEmpty()) {
-            // The newest few here; "Show all" opens every album on a page of its own.
-            val shown = albums.take(if (layout == ArtistLayout.DISCOGRAPHY) 2 else 6)
+            // Every album, newest at the top.
             item(key = "albums-header") {
-                Box(fade) {
-                    AlbumsHeader(
-                        albums.size, layout, { vm.setArtistLayout(it) },
-                        onShowAll = if (shown.size < albums.size) ({ vm.open(Destination.ArtistAlbums(artist.name)) }) else null,
-                    )
-                }
+                Box(fade) { AlbumsHeader(albums.size, layout) { vm.setArtistLayout(it) } }
             }
-            albumItems(shown, layout, artist.name, actions, fade)
+            albumItems(albums, layout, artist.name, actions, fade)
         } else {
             // Someone who only appears on other artists' songs: say so instead of leaving a blank page.
             item(key = "no-releases") {
@@ -417,29 +411,6 @@ private fun LazyListScope.albumItems(albums: List<Album>, layout: ArtistLayout, 
     }
 }
 
-/** Every album of an artist, newest at the top, in the layout chosen on their page. */
-@Composable
-internal fun ArtistAlbumsScreen(name: String, actions: SongActions, contentPadding: PaddingValues) {
-    val vm = actions.library
-    val lib by vm.grouped.collectAsStateWithLifecycle()
-    val artist = lib?.artistsByName?.get(name) ?: return Missing(contentPadding, lib == null, { vm.back() })
-    val albums = remember(artist, lib) { lib?.let { artistAlbums(artist, it, vm) }.orEmpty() }
-    val layout by vm.artistLayout.collectAsStateWithLifecycle()
-    val tint by rememberArtColor(albums.firstOrNull()?.songs?.first() ?: artist.songs.first(), MaterialTheme.colorScheme.surfaceContainerHigh)
-    CollectionScaffold(artist.name, tint, { vm.back() }, actions.collectionMenu(albums.flatMap { it.songs }), contentPadding) {
-        item(key = "albums-title") {
-            Column(Modifier.padding(start = 16.dp, top = 72.dp)) {
-                Text(artist.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        item(key = "albums-header") {
-            AlbumsHeader(albums.size, layout, { vm.setArtistLayout(it) }, onShowAll = null, top = 4.dp)
-        }
-        albumItems(albums, layout, artist.name, actions, Modifier)
-        item { Spacer(Modifier.height(24.dp)) }
-    }
-}
-
 /** One album heading its tracks: cover, "Album • year • songs", name, and Play/Shuffle. */
 @Composable
 private fun DiscographyHeader(album: Album, pageArtist: String, latest: Boolean, actions: SongActions) {
@@ -496,20 +467,14 @@ private fun DiscographyHeader(album: Album, pageArtist: String, latest: Boolean,
     }
 }
 
-/** "Albums • 5" with buttons to switch layouts and, when there's more, "Show all". */
+/** "Albums • 5" with buttons to switch layouts. */
 @Composable
-private fun AlbumsHeader(count: Int, layout: ArtistLayout, onLayout: (ArtistLayout) -> Unit, onShowAll: (() -> Unit)?, top: androidx.compose.ui.unit.Dp = 28.dp) {
+private fun AlbumsHeader(count: Int, layout: ArtistLayout, onLayout: (ArtistLayout) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = top, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 28.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Albums  \u2022  $count", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (onShowAll != null) {
-            androidx.compose.material3.TextButton(onClick = onShowAll) {
-                Text("Show all", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-            }
-            Spacer(Modifier.width(4.dp))
-        }
         Row(
             Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),

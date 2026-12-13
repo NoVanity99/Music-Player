@@ -47,6 +47,6 @@ up by artist and album name (MusicBrainz, then Deezer) and uses the year it find
 album. When nothing is found, the album gets the oldest year among its songs' tags.
 
 Artist pages offer several album layouts (Discography, List, Grid, Compact). The default is
-Discography: each album as a header with its numbered tracks under it, newest first, with
-"Show all" opening every album on a page of its own.
+Discography: each album as a header with its numbered tracks under it, newest first. Every album
+always shows on the artist page; there's no "Show all" button or separate albums page.
 
