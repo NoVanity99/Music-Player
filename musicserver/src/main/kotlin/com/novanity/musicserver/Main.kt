@@ -37,8 +37,15 @@ import java.util.Properties
  * settings folder (or VANITY_MUSIC_FOLDER), another port in VANITY_MUSIC_PORT.
  */
 fun main() {
-    val server = MusicHostService(Config.load())
-    server.run()
+    val config = Config.load()
+    // Only one copy shares the music. Another one (started twice by launchd, or by hand) waits
+    // quietly and takes over if the first one stops.
+    val lock = java.io.RandomAccessFile(File(config.dataDir, "server.lock"), "rw").channel
+    if (lock.tryLock() == null) {
+        MusicHostService.log("Another copy of Vanity Music Server is already running; this one is waiting")
+        lock.lock()
+    }
+    MusicHostService(config).run()
 }
 
 object Config {

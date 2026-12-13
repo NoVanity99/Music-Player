@@ -6,5 +6,6 @@ USER_NAME=$(stat -f%Su /dev/console)
 [ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ] || exit 0
 USER_ID=$(id -u "$USER_NAME")
 launchctl bootout "gui/$USER_ID" "$PLIST" 2>/dev/null || true
-launchctl bootstrap "gui/$USER_ID" "$PLIST" 2>/dev/null || launchctl asuser "$USER_ID" launchctl load -w "$PLIST" || true
+# Only one way of starting it: a second "load" could start a second copy in another launchd domain.
+launchctl bootstrap "gui/$USER_ID" "$PLIST" 2>/dev/null || true
 exit 0

@@ -9,6 +9,11 @@ import java.io.File
 
 /** Reads a file's tags, length and embedded cover with FFmpeg (already part of the app). */
 object TagReader {
+    init {
+        // Only real errors: FFmpeg otherwise notes things like "estimating duration" for every MP3.
+        avutil.av_log_set_level(avutil.AV_LOG_ERROR)
+    }
+
     fun read(file: File): FileTags {
         val ctx = AVFormatContext(null)
         if (avformat.avformat_open_input(ctx, file.absolutePath, null, null) < 0) error("Can't open ${file.name}")
